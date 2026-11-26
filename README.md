@@ -1,6 +1,10 @@
 # Yard Bridge
 
-A private, phone-friendly card game built with SvelteKit, TypeScript, Bun, and Convex.
+Yard Bridge is a phone-friendly web app for playing the Odessa yard Bridge card
+game with friends. Create a private table, invite players, and pick up where you
+left off.
+
+[Open Yard Bridge](https://yard-bridge.rafy.dev) to see the current playtest build.
 
 Specs and tasks live in [GitHub Issues](https://github.com/RafyTime/yard-bridge/issues).
 See the [migration index](docs/issue-tracker-migration.md) for former local tracker paths.
