@@ -120,7 +120,6 @@
 		<ToggleGroup.Item
 			value={color}
 			aria-label={colorNames[color]()}
-			title={colorNames[color]()}
 			class="size-11 rounded-full p-1.5 data-[state=on]:ring-2 data-[state=on]:ring-primary"
 			><span
 				class="relative block size-8 rounded-full ring-1 ring-black/10"
@@ -146,7 +145,6 @@
 		<ToggleGroup.Item
 			value={illustration}
 			aria-label={illustrationNames[illustration]()}
-			title={illustrationNames[illustration]()}
 			class="aspect-square size-auto w-full max-w-16 rounded-full p-0.5 data-[state=on]:ring-2 data-[state=on]:ring-primary"
 			><img
 				src={avatarUri({ illustration, color: shown.color })}
