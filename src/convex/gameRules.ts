@@ -10,7 +10,7 @@ export const saved = query({
 		const player = await requirePlayer(ctx);
 		const configurations = await ctx.db
 			.query('savedRules')
-			.withIndex('by_ownerId', (q) => q.eq('ownerId', player.id))
+			.withIndex('by_ownerId', (q) => q.eq('ownerId', player._id))
 			.order('desc')
 			.take(100);
 		return configurations.map((item) => ({
@@ -27,14 +27,14 @@ export const save = mutation({
 	handler: async (ctx, { gameId, expectedVersion, name }) => {
 		const player = await requirePlayer(ctx);
 		const game = await ctx.db.get('games', gameId);
-		if (!game || game.hostId !== player.id) throw new ConvexError('Host only');
+		if (!game || game.hostId !== player._id) throw new ConvexError('Host only');
 		if (game.version !== expectedVersion)
 			throw new ConvexError('Game changed. Review the latest rules');
 		const trimmed = name.trim();
 		if (!trimmed || trimmed.length > 80)
 			throw new ConvexError('Name must contain 1 to 80 characters');
 		return await ctx.db.insert('savedRules', {
-			ownerId: player.id,
+			ownerId: player._id,
 			name: trimmed,
 			rules: currentRules(game.rules)
 		});
@@ -47,7 +47,7 @@ export const update = mutation({
 	handler: async (ctx, { gameId, expectedVersion, rules }) => {
 		const player = await requirePlayer(ctx);
 		const game = await ctx.db.get('games', gameId);
-		if (!game || game.hostId !== player.id) throw new ConvexError('Host only');
+		if (!game || game.hostId !== player._id) throw new ConvexError('Host only');
 		if (game.status !== 'lobby') throw new ConvexError('Rules locked');
 		if (game.version !== expectedVersion)
 			throw new ConvexError('Game changed. Review the latest rules');
@@ -72,7 +72,7 @@ export const ready = mutation({
 		const player = await requirePlayer(ctx);
 		const seat = await ctx.db
 			.query('seats')
-			.withIndex('by_gameId_and_userId', (q) => q.eq('gameId', gameId).eq('userId', player.id))
+			.withIndex('by_gameId_and_userId', (q) => q.eq('gameId', gameId).eq('userId', player._id))
 			.unique();
 		if (!seat) throw new ConvexError('Game unavailable');
 		const game = await ctx.db.get('games', gameId);

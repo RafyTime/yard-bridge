@@ -9,8 +9,9 @@ import { avatarValidator } from './profiles';
 
 export default defineSchema({
 	...authTables,
-	// The Player Profile lives on the account. Optional only because Convex Auth inserts the user
-	// before `initializeProfile` fills it in the same transaction; every player has one after that.
+	// The Player Profile lives on the account. Optional because Convex Auth inserts the user before
+	// `initializeProfile` fills it, and accounts from before Player Profiles have none until they sign
+	// in again or the backfill runs; views show `profileOf`'s stable default meanwhile.
 	users: defineTable({
 		...authTables.users.validator.fields,
 		username: v.optional(v.string()),

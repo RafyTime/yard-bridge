@@ -42,7 +42,7 @@ export const start = mutation({
 	handler: async (ctx, { gameId, expectedGameVersion }) => {
 		const player = await requirePlayer(ctx);
 		const game = await ctx.db.get('games', gameId);
-		if (!game || game.hostId !== player.id) throw new ConvexError('Host only');
+		if (!game || game.hostId !== player._id) throw new ConvexError('Host only');
 		if (game.status !== 'lobby') throw new ConvexError('Round already started');
 		if (game.version !== expectedGameVersion)
 			throw new ConvexError('Game changed. Review the latest rules');
@@ -52,7 +52,7 @@ export const start = mutation({
 			.take(5);
 		if (seats.length < 2 || seats.length > 4 || seats.some((seat) => !seat.ready))
 			throw new ConvexError('Every player must review the rules');
-		const hostSeat = seats.find((seat) => seat.userId === player.id);
+		const hostSeat = seats.find((seat) => seat.userId === player._id);
 		if (!hostSeat) throw new ConvexError('The Host has no Seat at this table');
 		const deck = shuffle(orderedDeck);
 		const starterIndex = Math.floor(Math.random() * seats.length);
@@ -86,7 +86,7 @@ async function seatedRound(ctx: MutationCtx, roundId: Id<'rounds'>) {
 		(await ctx.db
 			.query('seats')
 			.withIndex('by_gameId_and_userId', (q) =>
-				q.eq('gameId', round.gameId).eq('userId', player.id)
+				q.eq('gameId', round.gameId).eq('userId', player._id)
 			)
 			.unique());
 	if (!round || !seat) throw new ConvexError('Game unavailable');
@@ -187,7 +187,7 @@ export const view = query({
 		const player = await requirePlayer(ctx);
 		const seat = await ctx.db
 			.query('seats')
-			.withIndex('by_gameId_and_userId', (q) => q.eq('gameId', gameId).eq('userId', player.id))
+			.withIndex('by_gameId_and_userId', (q) => q.eq('gameId', gameId).eq('userId', player._id))
 			.unique();
 		if (!seat) throw new ConvexError('Game unavailable');
 		const latest = await ctx.db

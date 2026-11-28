@@ -2,9 +2,8 @@ import { ConvexError, v } from 'convex/values';
 import { mutation, query } from './_generated/server';
 import type { QueryCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
-import { requirePlayer } from './access';
-import { profileFields, profileOf } from './players';
-import { requestCode, sameAvatar } from './profiles';
+import { getUser, requirePlayer } from './access';
+import { profileFields, profileOf, requestCode, sameAvatar } from './profiles';
 import { currentRules, defaultRules, rulesValidator } from './rules';
 import schema from './schema';
 
@@ -36,12 +35,12 @@ export const create = mutation({
 			throw new ConvexError('Name must contain 1 to 80 characters');
 		const gameId = await ctx.db.insert('games', {
 			name,
-			hostId: player.id,
+			hostId: player._id,
 			status: 'lobby',
 			rules: defaultRules,
 			version: 0
 		});
-		await ctx.db.insert('seats', { gameId, userId: player.id, score: 0, ready: false });
+		await ctx.db.insert('seats', { gameId, userId: player._id, score: 0, ready: false });
 		return gameId;
 	}
 });
@@ -53,7 +52,7 @@ export const list = query({
 		const player = await requirePlayer(ctx);
 		const seats = await ctx.db
 			.query('seats')
-			.withIndex('by_userId', (q) => q.eq('userId', player.id))
+			.withIndex('by_userId', (q) => q.eq('userId', player._id))
 			.order('desc')
 			.take(100);
 		const games = await Promise.all(seats.map((seat) => ctx.db.get('games', seat.gameId)));
@@ -71,7 +70,7 @@ export const view = query({
 		const player = await requirePlayer(ctx);
 		const seat = await ctx.db
 			.query('seats')
-			.withIndex('by_gameId_and_userId', (q) => q.eq('gameId', gameId).eq('userId', player.id))
+			.withIndex('by_gameId_and_userId', (q) => q.eq('gameId', gameId).eq('userId', player._id))
 			.unique();
 		if (!seat) throw new ConvexError('Game unavailable');
 		const game = await ctx.db.get('games', gameId);
@@ -86,7 +85,7 @@ export const view = query({
 			status: game.status,
 			rules: currentRules(game.rules),
 			version: game.version,
-			isHost: game.hostId === player.id,
+			isHost: game.hostId === player._id,
 			viewerSeatId: seat._id,
 			canStart:
 				game.status === 'lobby' &&
@@ -107,9 +106,7 @@ export const view = query({
 });
 
 async function playerProfile(ctx: QueryCtx, userId: Id<'users'>) {
-	const user = await ctx.db.get('users', userId);
-	if (!user) throw new Error(`User ${userId} not found`);
-	return profileOf(user);
+	return profileOf(await getUser(ctx, userId));
 }
 
 // Pending requests with their current profiles. Requests that look identical to another one carry
@@ -140,7 +137,7 @@ export const invite = mutation({
 	handler: async (ctx, { gameId }) => {
 		const player = await requirePlayer(ctx);
 		const game = await ctx.db.get('games', gameId);
-		if (!game || game.hostId !== player.id) throw new ConvexError('Host only');
+		if (!game || game.hostId !== player._id) throw new ConvexError('Host only');
 		if (game.status !== 'lobby') throw new ConvexError('Lobby closed');
 		const existing = await ctx.db
 			.query('invitations')
@@ -166,14 +163,14 @@ async function invitationContext(ctx: QueryCtx, token: string) {
 	if (!game) throw new ConvexError('Invitation unavailable');
 	const seat = await ctx.db
 		.query('seats')
-		.withIndex('by_gameId_and_userId', (q) => q.eq('gameId', game._id).eq('userId', player.id))
+		.withIndex('by_gameId_and_userId', (q) => q.eq('gameId', game._id).eq('userId', player._id))
 		.unique();
 	// Approved Seats remain recoverable after the lobby closes.
 	if (seat) return { player, game, seat, request: null };
 	if (game.status !== 'lobby') throw new ConvexError('Lobby closed');
 	const request = await ctx.db
 		.query('seatRequests')
-		.withIndex('by_gameId_and_userId', (q) => q.eq('gameId', game._id).eq('userId', player.id))
+		.withIndex('by_gameId_and_userId', (q) => q.eq('gameId', game._id).eq('userId', player._id))
 		.unique();
 	return { player, game, seat, request };
 }
@@ -195,6 +192,7 @@ export const invitation = query({
 	handler: async (ctx, { token }) => {
 		const { game, seat, request } = await invitationContext(ctx, token);
 		if (seat) return { name: game.name, status: 'approved' as const, gameId: game._id, code: null };
+		// A code depends on whether any other pending request looks the same, so compare them all.
 		const pending =
 			request?.status === 'pending'
 				? (await pendingRequests(ctx, game._id)).find((item) => item.request._id === request._id)
@@ -220,7 +218,7 @@ export const requestSeat = mutation({
 		if (requests.length >= 100) throw new ConvexError('Request limit reached');
 		await ctx.db.insert('seatRequests', {
 			gameId: game._id,
-			userId: player.id,
+			userId: player._id,
 			status: 'pending'
 		});
 		return null;
@@ -238,7 +236,7 @@ export const requests = query({
 	handler: async (ctx, { gameId }) => {
 		const player = await requirePlayer(ctx);
 		const game = await ctx.db.get('games', gameId);
-		if (!game || game.hostId !== player.id) throw new ConvexError('Host only');
+		if (!game || game.hostId !== player._id) throw new ConvexError('Host only');
 		return (await pendingRequests(ctx, gameId)).map(({ request, username, avatar, code }) => ({
 			id: request._id,
 			username,
@@ -254,7 +252,7 @@ export const decideSeat = mutation({
 		const player = await requirePlayer(ctx);
 		const request = await ctx.db.get('seatRequests', requestId);
 		const game = request && (await ctx.db.get('games', request.gameId));
-		if (!game || game.hostId !== player.id) throw new ConvexError('Host only');
+		if (!game || game.hostId !== player._id) throw new ConvexError('Host only');
 		if (game.status !== 'lobby') throw new ConvexError('Lobby closed');
 		if (!request || request.status !== 'pending') throw new ConvexError('Request unavailable');
 		if (!approve) {

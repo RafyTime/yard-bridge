@@ -64,3 +64,18 @@ test('a player creates private games and resumes the same host seat in a new ses
 		'Sign in to continue'
 	);
 });
+
+test('a Seat without a saved Player Profile shows a stable default until one is saved', async () => {
+	const t = convexTest(schema, modules);
+	// Signed in before Player Profiles, so sign-in never filled one in.
+	const legacy = await createPlayer(t, 'legacy@example.com', { profile: false });
+	const gameId = await legacy.mutation(api.games.create, { name: 'Legacy game' });
+	const game = await legacy.query(api.games.view, { gameId });
+	const [seat] = game.seats;
+	expect(seat!.username).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+	expect(await legacy.query(api.games.view, { gameId })).toEqual(game);
+	expect(await legacy.query(api.players.viewer, {})).toMatchObject({
+		username: seat!.username,
+		avatar: seat!.avatar
+	});
+});

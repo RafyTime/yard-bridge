@@ -2,6 +2,7 @@
 // valid username and avatar are. See the Player Profile decision in GitHub issue #47.
 
 import { v, type Infer } from 'convex/values';
+import type { Doc } from './_generated/dataModel';
 
 // English-only word lists: generated names stay the same in every language.
 const adjectives = [
@@ -111,6 +112,28 @@ export function randomAvatar(): Avatar {
 	return { illustration: pick(avatarIllustrations), color: pick(avatarColors) };
 }
 
+// Stand-in for accounts whose session predates Player Profiles, until sign-in or
+// `players:initializeProfiles` saves a random one. Derived from the id, so it never flickers.
+function defaultProfile(userId: string) {
+	const value = fnv1a(userId);
+	const at = <T>(items: readonly T[], shift: number) => items[(value >>> shift) % items.length]!;
+	return {
+		username: `${at(adjectives, 0)} ${at(animals, 8)}`,
+		avatar: { illustration: at(avatarIllustrations, 16), color: at(avatarColors, 24) }
+	} satisfies { username: string; avatar: Avatar };
+}
+
+/** The public Player Profile of an account; never includes the sign-in email. */
+export function profileOf(user: Doc<'users'>) {
+	if (user.username !== undefined && user.avatar !== undefined)
+		return { username: user.username, avatar: user.avatar };
+	const fallback = defaultProfile(user._id);
+	return { username: user.username ?? fallback.username, avatar: user.avatar ?? fallback.avatar };
+}
+
+/** Return-validator fields for views that show a Player Profile. */
+export const profileFields = { username: v.string(), avatar: avatarValidator };
+
 export const sameAvatar = (a: Avatar, b: Avatar) =>
 	a.illustration === b.illustration && a.color === b.color;
 
@@ -141,11 +164,17 @@ export function checkUsername(raw: string): UsernameCheck {
 // No 0/O/1/I so the code survives being read aloud.
 const codeAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-/** A stable 4-character code derived from a Seat request id (FNV-1a hash). */
-export function requestCode(requestId: string) {
+/** FNV-1a: a fast, stable 32-bit hash for deriving display values from ids. */
+function fnv1a(text: string) {
 	let hash = 0x811c9dc5;
-	for (let index = 0; index < requestId.length; index++)
-		hash = Math.imul(hash ^ requestId.charCodeAt(index), 0x01000193);
+	for (let index = 0; index < text.length; index++)
+		hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+	return hash >>> 0;
+}
+
+/** A stable 4-character code derived from a Seat request id. */
+export function requestCode(requestId: string) {
+	const hash = fnv1a(requestId);
 	let code = '';
 	for (let index = 0; index < 4; index++) code += codeAlphabet[(hash >>> (index * 5)) & 31];
 	return code;
