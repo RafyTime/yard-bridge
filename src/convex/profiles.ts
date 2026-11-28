@@ -144,6 +144,8 @@ export type UsernameCheck = { ok: true; username: string } | { ok: false; error:
 
 // Letters, combining marks, digits, spaces, hyphens, and apostrophes. Trimming leaves spaces internal.
 const allowed = /^[\p{L}\p{M}\p{N}' -]+$/u;
+// Available in the Convex default runtime and in all major browsers since Firefox 125 (2024).
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 export function checkUsername(raw: string): UsernameCheck {
 	const username = raw
@@ -151,9 +153,8 @@ export function checkUsername(raw: string): UsernameCheck {
 		.trim()
 		.replace(/\s+/g, ' ')
 		.replace(/[’ʼ]/g, "'");
-	// Count characters as people see them: a combining mark joins the character before it.
-	// Within the allowed set this matches grapheme counting without relying on Intl.Segmenter.
-	const length = [...username.replace(/\p{M}/gu, '')].length;
+	// Count characters as people see them (graphemes), so Hangul jamo and combining marks join.
+	const length = [...graphemes.segment(username)].length;
 	if (length < usernameLimits.min || length > usernameLimits.max)
 		return { ok: false, error: 'length' };
 	if (!allowed.test(username)) return { ok: false, error: 'characters' };

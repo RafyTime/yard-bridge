@@ -11,6 +11,9 @@ test('usernames are normalized before validation', () => {
 
 test('usernames need 2 to 24 allowed characters with a letter or digit', () => {
 	expect(checkUsername(' a ')).toEqual({ ok: false, error: 'length' });
+	// Two Hangul leading jamo join into one grapheme, as does и + combining breve.
+	expect(checkUsername('ᄀᄀ')).toEqual({ ok: false, error: 'length' });
+	expect(checkUsername('й')).toEqual({ ok: false, error: 'length' });
 	expect(checkUsername('x'.repeat(25))).toEqual({ ok: false, error: 'length' });
 	expect(checkUsername('й'.repeat(24))).toEqual({ ok: true, username: 'й'.repeat(24) });
 	expect(checkUsername('Lucky_Otter')).toEqual({ ok: false, error: 'characters' });
