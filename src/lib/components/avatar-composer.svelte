@@ -109,20 +109,22 @@
 	>
 </div>
 {@render children()}
+<!-- One row of 8 from 320px up: swatches share the row's width, up to 44px, with no gaps, so the
+selection ring sits inside each swatch. Spacing 0 would style them as joined segments. -->
 <ToggleGroup.Root
 	type="single"
-	spacing={2}
+	spacing={1}
 	bind:value={() => shown.color, (value) => isColor(value) && choose({ ...shown, color: value })}
 	aria-label={m.profile_avatar_color()}
-	class="grid w-full grid-cols-8 justify-items-center"
+	class="grid w-full grid-cols-8 justify-items-center gap-0"
 >
 	{#each avatarColors as color (color)}
 		<ToggleGroup.Item
 			value={color}
 			aria-label={colorNames[color]()}
-			class="size-11 rounded-full p-1.5 data-[state=on]:ring-2 data-[state=on]:ring-primary"
+			class="aspect-square size-auto w-full max-w-11 min-w-0 rounded-full p-[14%] data-[state=on]:ring-2 data-[state=on]:ring-primary data-[state=on]:ring-inset"
 			><span
-				class="relative block size-8 rounded-full ring-1 ring-black/10"
+				class="relative block size-full rounded-full ring-1 ring-black/10"
 				style:background={avatarPalette[color].background}
 				aria-hidden="true"
 				><span class="absolute inset-[30%] rounded-full" style:background={avatarPalette[color].ink}
