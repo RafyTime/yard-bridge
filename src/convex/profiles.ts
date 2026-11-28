@@ -166,7 +166,7 @@ export function checkUsername(raw: string): UsernameCheck {
 const codeAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 /** FNV-1a: a fast, stable 32-bit hash for deriving display values from ids. */
-function fnv1a(text: string) {
+export function fnv1a(text: string) {
 	let hash = 0x811c9dc5;
 	for (let index = 0; index < text.length; index++)
 		hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
