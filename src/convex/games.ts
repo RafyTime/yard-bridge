@@ -3,8 +3,8 @@ import { mutation, query } from './_generated/server';
 import type { QueryCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import { requirePlayer } from './access';
-import { profileOf } from './players';
-import { requestCode } from './profiles';
+import { profileFields, profileOf } from './players';
+import { requestCode, sameAvatar } from './profiles';
 import { currentRules, defaultRules, rulesValidator } from './rules';
 import schema from './schema';
 
@@ -12,7 +12,7 @@ const gameStatus = schema.tables.games.validator.fields.status;
 const gameSummary = v.object({ id: v.id('games'), name: v.string(), status: gameStatus });
 const seatView = v.object({
 	id: v.id('seats'),
-	username: v.string(),
+	...profileFields,
 	isHost: v.boolean(),
 	score: v.number(),
 	ready: v.boolean()
@@ -122,11 +122,12 @@ async function pendingRequests(ctx: QueryCtx, gameId: Id<'games'>) {
 	const profiled = await Promise.all(
 		requests.map(async (request) => ({ request, ...(await playerProfile(ctx, request.userId)) }))
 	);
-	// Add the avatar to this key once profiles have one.
-	const looks = (item: (typeof profiled)[number]) => item.username;
+	type Profiled = (typeof profiled)[number];
+	const looksLike = (a: Profiled, b: Profiled) =>
+		a.username === b.username && sameAvatar(a.avatar, b.avatar);
 	return profiled.map((item) => ({
 		...item,
-		code: profiled.some((other) => other !== item && looks(other) === looks(item))
+		code: profiled.some((other) => other !== item && looksLike(other, item))
 			? requestCode(item.request._id)
 			: null
 	}));
@@ -230,7 +231,7 @@ export const requests = query({
 	returns: v.array(
 		v.object({
 			id: v.id('seatRequests'),
-			username: v.string(),
+			...profileFields,
 			code: v.union(v.string(), v.null())
 		})
 	),
@@ -238,9 +239,10 @@ export const requests = query({
 		const player = await requirePlayer(ctx);
 		const game = await ctx.db.get('games', gameId);
 		if (!game || game.hostId !== player.id) throw new ConvexError('Host only');
-		return (await pendingRequests(ctx, gameId)).map(({ request, username, code }) => ({
+		return (await pendingRequests(ctx, gameId)).map(({ request, username, avatar, code }) => ({
 			id: request._id,
 			username,
+			avatar,
 			code
 		}));
 	}

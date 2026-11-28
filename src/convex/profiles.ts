@@ -1,5 +1,7 @@
 // Player Profile rules shared by the backend and the account sheet, so both agree on what a
-// valid username is. See the Player Profile decision in GitHub issue #47.
+// valid username and avatar are. See the Player Profile decision in GitHub issue #47.
+
+import { v, type Infer } from 'convex/values';
 
 // English-only word lists: generated names stay the same in every language.
 const adjectives = [
@@ -64,6 +66,53 @@ function pick<T>(items: readonly T[]): T {
 export function randomUsername() {
 	return `${pick(adjectives)} ${pick(animals)}`;
 }
+
+// Avatars store two stable ids, never markup or indexes; `src/lib/avatar.ts` draws them.
+// Ids are permanent: rename labels freely, but only ever append new ids.
+export const avatarIllustrations = [
+	'classic',
+	'square',
+	'glasses',
+	'long',
+	'cap',
+	'bun',
+	'ponytail',
+	'beanie',
+	'curls',
+	'bob',
+	'headphones',
+	'braids',
+	'sleepy',
+	'crown',
+	'headscarf',
+	'beard',
+	'bow',
+	'visor'
+] as const;
+export const avatarColors = [
+	'sky',
+	'lilac',
+	'mint',
+	'peach',
+	'rose',
+	'butter',
+	'teal',
+	'sand'
+] as const;
+
+export const avatarValidator = v.object({
+	illustration: v.union(...avatarIllustrations.map((id) => v.literal(id))),
+	color: v.union(...avatarColors.map((id) => v.literal(id)))
+});
+export type Avatar = Infer<typeof avatarValidator>;
+
+/** A random illustration and color, picked independently. */
+export function randomAvatar(): Avatar {
+	return { illustration: pick(avatarIllustrations), color: pick(avatarColors) };
+}
+
+export const sameAvatar = (a: Avatar, b: Avatar) =>
+	a.illustration === b.illustration && a.color === b.color;
 
 export const usernameLimits = { min: 2, max: 24 } as const;
 

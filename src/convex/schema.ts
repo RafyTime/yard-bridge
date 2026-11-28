@@ -5,6 +5,7 @@ import { storedRulesValidator } from './rules';
 import { cardValidator, effectValidator, openingValidator, suitValidator } from './cards';
 import { recentMoveValidator } from './roundEvents';
 import { finishValidator, roundResultValidator } from './roundScoring';
+import { avatarValidator } from './profiles';
 
 export default defineSchema({
 	...authTables,
@@ -12,7 +13,8 @@ export default defineSchema({
 	// before `initializeProfile` fills it in the same transaction; every player has one after that.
 	users: defineTable({
 		...authTables.users.validator.fields,
-		username: v.optional(v.string())
+		username: v.optional(v.string()),
+		avatar: v.optional(avatarValidator)
 	})
 		.index('email', ['email'])
 		.index('phone', ['phone']),

@@ -28,7 +28,12 @@ test('an invitation requests host approval before it grants a seat or private ga
 	expect(await guest.query(api.games.list, {})).toEqual([]);
 	const requests = await host.query(api.games.requests, { gameId });
 	expect(requests).toHaveLength(1);
-	expect(requests[0]).toEqual({ id: requests[0].id, username: 'guest', code: null });
+	expect(requests[0]).toEqual({
+		id: requests[0].id,
+		username: 'guest',
+		avatar: { illustration: 'classic', color: 'sky' },
+		code: null
+	});
 	await expect(guest.query(api.games.requests, { gameId })).rejects.toThrow('Host only');
 	await expect(
 		guest.mutation(api.games.decideSeat, { requestId: requests[0].id, approve: true })
@@ -88,7 +93,7 @@ test('only the host admits two to four players and rejected or excess requests g
 	);
 });
 
-test('the lobby and Host approvals show current usernames, never sign-in email', async () => {
+test('the lobby and Host approvals show current profiles, never sign-in email', async () => {
 	const { t, player } = await table();
 	const host = await player('host@example.com');
 	const guest = await player('guest@example.com');
@@ -96,19 +101,33 @@ test('the lobby and Host approvals show current usernames, never sign-in email',
 	const token = await host.mutation(api.games.invite, { gameId });
 	await guest.mutation(api.games.requestSeat, { token });
 	await guest.mutation(api.players.setUsername, { username: 'Lucky Otter' });
+	await guest.mutation(api.players.setAvatar, { avatar: { illustration: 'cap', color: 'peach' } });
 	const [request] = await host.query(api.games.requests, { gameId });
-	expect(request).toEqual({ id: request.id, username: 'Lucky Otter', code: null });
+	expect(request).toEqual({
+		id: request.id,
+		username: 'Lucky Otter',
+		avatar: { illustration: 'cap', color: 'peach' },
+		code: null
+	});
 	expect(
 		JSON.stringify(await t.run((ctx) => ctx.db.get('seatRequests', request.id)))
 	).not.toContain('guest@example.com');
 	await host.mutation(api.games.decideSeat, { requestId: request.id, approve: true });
 	await guest.mutation(api.players.setUsername, { username: 'Sly Fox' });
-	expect((await host.query(api.games.view, { gameId })).seats.map((seat) => seat.username)).toEqual(
-		['host', 'Sly Fox']
-	);
+	// Edits show live, including after the Seat is granted.
+	await guest.mutation(api.players.setAvatar, { avatar: { illustration: 'beard', color: 'sand' } });
+	expect(
+		(await host.query(api.games.view, { gameId })).seats.map(({ username, avatar }) => ({
+			username,
+			avatar
+		}))
+	).toEqual([
+		{ username: 'host', avatar: { illustration: 'classic', color: 'sky' } },
+		{ username: 'Sly Fox', avatar: { illustration: 'beard', color: 'sand' } }
+	]);
 });
 
-test('pending requests that look identical get a short code the requester also sees', async () => {
+test('pending requests sharing username and avatar get a short code the requester also sees', async () => {
 	const { player } = await table();
 	const host = await player('host@example.com');
 	const gameId = await host.mutation(api.games.create, { name: 'Evening' });
@@ -120,6 +139,14 @@ test('pending requests that look identical get a short code the requester also s
 		await guest.mutation(api.games.requestSeat, { token });
 	await first.mutation(api.players.setUsername, { username: 'Lucky Otter' });
 	await second.mutation(api.players.setUsername, { username: 'Lucky Otter' });
+	await second.mutation(api.players.setAvatar, { avatar: { illustration: 'bun', color: 'sky' } });
+	// The same name with a different avatar is already distinguishable.
+	expect((await host.query(api.games.requests, { gameId })).map((request) => request.code)).toEqual(
+		[null, null, null]
+	);
+	await second.mutation(api.players.setAvatar, {
+		avatar: { illustration: 'classic', color: 'sky' }
+	});
 	const requests = await host.query(api.games.requests, { gameId });
 	const codes = requests.map((request) => request.code);
 	expect(codes[0]).toMatch(/^[A-HJ-NP-Z2-9]{4}$/);
