@@ -32,7 +32,9 @@ export const roundEventValidator = v.union(
 		skipped: v.boolean()
 	}),
 	// The target played this Ace to cancel the whole pending effect.
-	v.object({ kind: v.literal('cancel'), card: cardValidator })
+	v.object({ kind: v.literal('cancel'), card: cardValidator }),
+	// After a loss, a remaining Seat voted to continue the Game or to end it.
+	v.object({ kind: v.literal('vote'), continue: v.boolean() })
 );
 export type RoundEvent = Infer<typeof roundEventValidator>;
 

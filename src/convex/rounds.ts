@@ -17,7 +17,7 @@ import { initializeRound, laterStarter } from './roundInitialization';
 import { recentMoveValidator, recentMoves, recordEvent } from './roundEvents';
 import type { RoundEvent } from './roundEvents';
 import { currentRules } from './rules';
-import { finishBonusPerJack, handPoints, roundResultValidator } from './roundScoring';
+import { applyCutoff, finishBonusPerJack, handPoints, roundResultValidator } from './roundScoring';
 import type { RoundResult } from './roundScoring';
 import {
 	batchProblem,
@@ -102,7 +102,9 @@ export const next = mutation({
 		const { round, seat } = await seatedRound(ctx, roundId);
 		const game = await ctx.db.get('games', round.gameId);
 		if (game?.hostId !== seat.userId) throw new ConvexError('Host only');
-		if (!round.result) throw new ConvexError('The Round is still in play');
+		if (game.status !== 'active') throw new ConvexError('The Game is over');
+		const { result } = round;
+		if (!result) throw new ConvexError('The Round is still in play');
 		const latest = await ctx.db
 			.query('rounds')
 			.withIndex('by_gameId', (q) => q.eq('gameId', round.gameId))
@@ -110,17 +112,16 @@ export const next = mutation({
 			.first();
 		if (latest?._id !== round._id || round.version !== expectedVersion)
 			throw new ConvexError('Round changed. Review the latest table');
+		if (openDecision(round)) throw new ConvexError('Players are still deciding');
+		// Seats that crossed the cutoff were Eliminated when the rest chose to continue.
+		const remaining = remainingHands(result);
 		const deck = shuffle(orderedDeck);
-		const starterSeatId = laterStarter(
-			round.rules.starterPolicy,
-			round.starterSeatId,
-			round.result.hands
-		);
+		const starterSeatId = laterStarter(round.rules.starterPolicy, round.starterSeatId, remaining);
 		await deal(ctx, {
 			gameId: round.gameId,
 			number: round.number + 1,
 			deck,
-			seats: round.handCounts.map((held) => held.seatId),
+			seats: remaining.map((hand) => hand.seatId),
 			starterSeatId,
 			rules: round.rules,
 			callerSeatId: seat._id
@@ -181,7 +182,13 @@ export const view = query({
 		// The latest public moves, newest first, identical for every Seat.
 		recentMoves: v.array(recentMoveValidator),
 		// Every Seat's final hand and points once the Round ends; hands stay private until then.
-		result: v.union(roundResultValidator, v.null())
+		result: v.union(roundResultValidator, v.null()),
+		// While the remaining Seats decide whether to continue after a loss: who decides, and who has
+		// voted to continue so far. Null when no decision is open.
+		decision: v.union(
+			v.object({ remaining: v.array(v.id('seats')), votes: v.array(v.id('seats')) }),
+			v.null()
+		)
 	}),
 	handler: async (ctx, { gameId }) => {
 		const player = await requirePlayer(ctx);
@@ -201,17 +208,19 @@ export const view = query({
 			.query('roundHands')
 			.withIndex('by_roundId_and_seatId', (q) => q.eq('roundId', round._id).eq('seatId', seat._id))
 			.unique();
-		if (!hand) throw new ConvexError('Game unavailable');
-		const playable = playableCards(round, seat._id, hand.cards);
+		// An Eliminated player still watches the table, with no hand of their own.
+		if (!hand && seat.eliminatedInRound === undefined) throw new ConvexError('Game unavailable');
+		const cards = hand?.cards ?? [];
+		const playable = playableCards(round, seat._id, cards);
 		const isTurn = round.currentSeatId === seat._id;
 		return {
 			id: round._id,
 			number: round.number,
 			version: round.version,
-			hand: hand.cards,
+			hand: cards,
 			playable,
 			canDraw: isTurn && !blockedReason(round) && !playable.length,
-			cancelWith: cancelAces(round, seat._id, hand.cards),
+			cancelWith: cancelAces(round, seat._id, cards),
 			drawnCard: isTurn ? round.drawnCard : null,
 			mustPlayDrawn: !!round.drawnCard,
 			topCard: round.playedPile[round.playedPile.length - 1],
@@ -225,7 +234,8 @@ export const view = query({
 			openingEffects: round.rules.openingEffects,
 			seats: round.handCounts,
 			recentMoves: await recentMoves(ctx, round),
-			result: round.result
+			result: round.result,
+			decision: openDecision(round)
 		};
 	}
 });
@@ -256,7 +266,7 @@ async function currentHand(ctx: MutationCtx, round: Round) {
 }
 
 type RoundPatch = Partial<
-	Omit<Round, '_id' | '_creationTime' | 'version' | 'result' | 'rules' | 'gameId'>
+	Omit<Round, '_id' | '_creationTime' | 'version' | 'result' | 'continueVotes' | 'rules' | 'gameId'>
 >;
 type RoundEnding = NonNullable<RoundResult['ending']>;
 
@@ -271,7 +281,8 @@ async function commitTurn(ctx: MutationCtx, round: Round, patch: RoundPatch, eve
 	const updated = { ...round, ...changes, finish };
 	const ending = roundEnding(updated);
 	const result = ending && (await scoreRound(ctx, updated, ending));
-	await ctx.db.patch('rounds', round._id, { ...changes, finish, result });
+	const continueVotes = result ? await resolveCutoff(ctx, round.gameId, result) : undefined;
+	await ctx.db.patch('rounds', round._id, { ...changes, finish, result, continueVotes });
 	await recordEvent(ctx, round._id, { version, seatId: round.currentSeatId, event });
 }
 
@@ -323,13 +334,75 @@ async function scoreRound(
 			const finishBonus =
 				finisher?.seatId === seatId && !hand.cards.length ? finishBonusPerJack * finisher.jacks : 0;
 			const points = handPoints(hand.cards, round.rules) * multiplier - finishBonus;
-			const score = seat.score + points;
-			await ctx.db.patch('seats', seatId, { score });
-			return { seatId, cards: hand.cards, finishBonus, points, score };
+			const cutoff = applyCutoff(seat.score + points, round.rules);
+			await ctx.db.patch('seats', seatId, { score: cutoff.score });
+			return { seatId, cards: hand.cards, finishBonus, points, ...cutoff };
 		})
 	);
 	return { ending, multiplier, hands };
 }
+
+// The hands of Seats that stayed within the Score cutoff.
+const remainingHands = (result: RoundResult) =>
+	result.hands.filter((hand) => hand.outcome !== 'crossed');
+
+// The remaining Seats' open vote on continuing after a loss: who decides, and who has voted to
+// continue so far. Null when no Seat crossed, a vote to stop closed it, or every Seat agreed.
+function openDecision({ result, continueVotes: votes }: Pick<Round, 'result' | 'continueVotes'>) {
+	if (!result || !votes) return null;
+	const remaining = remainingHands(result).map((hand) => hand.seatId);
+	return votes.length < remaining.length ? { remaining, votes } : null;
+}
+
+// After a scored Round in which a Seat crossed the Score cutoff, two or more remaining Seats decide
+// whether to continue, starting with no votes. With one Seat or none left, the Game ends.
+async function resolveCutoff(ctx: MutationCtx, gameId: Id<'games'>, result: RoundResult) {
+	const remaining = remainingHands(result).length;
+	if (remaining === result.hands.length) return undefined;
+	if (remaining > 1) return [];
+	await finishGame(ctx, gameId);
+	return undefined;
+}
+
+async function finishGame(ctx: MutationCtx, gameId: Id<'games'>) {
+	const game = await ctx.db.get('games', gameId);
+	if (!game) throw new ConvexError('Game unavailable');
+	await ctx.db.patch('games', gameId, { status: 'finished', version: game.version + 1 });
+}
+
+// A remaining Seat votes on continuing after a loss. One vote to stop ends the Game, and the Seats
+// that crossed share the last elimination wave with those still in play. Once every remaining
+// Seat votes to continue, the Seats that crossed are Eliminated and the Host can deal the next
+// Round without them.
+export const vote = mutation({
+	args: { ...turnArgs, continue: v.boolean() },
+	returns: v.null(),
+	handler: async (ctx, { roundId, expectedVersion, continue: choice }) => {
+		const { round, seat } = await seatedRound(ctx, roundId);
+		const game = await ctx.db.get('games', round.gameId);
+		const decision = openDecision(round);
+		if (game?.status !== 'active' || !decision) throw new ConvexError('No decision to make');
+		if (round.version !== expectedVersion)
+			throw new ConvexError('Round changed. Review the latest table');
+		const { remaining, votes } = decision;
+		if (!remaining.includes(seat._id)) throw new ConvexError('Only remaining players decide');
+		if (votes.includes(seat._id)) throw new ConvexError('You already voted');
+		const version = round.version + 1;
+		const continueVotes = choice ? [...votes, seat._id] : undefined;
+		await ctx.db.patch('rounds', round._id, { version, continueVotes });
+		await recordEvent(ctx, round._id, {
+			version,
+			seatId: seat._id,
+			event: { kind: 'vote', continue: choice }
+		});
+		if (!choice) await finishGame(ctx, round.gameId);
+		else if (continueVotes?.length === remaining.length)
+			for (const { seatId } of round.handCounts)
+				if (!remaining.includes(seatId))
+					await ctx.db.patch('seats', seatId, { eliminatedInRound: round.number });
+		return null;
+	}
+});
 
 // Load the turn for Play or Draw, rejecting pending states these moves cannot resolve.
 async function ordinaryTurn(ctx: MutationCtx, turn: Turn) {

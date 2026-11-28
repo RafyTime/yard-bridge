@@ -36,11 +36,22 @@ export const roundResultValidator = v.object({
 			// The Finish bonus, subtracted after the multiplier.
 			finishBonus: v.number(),
 			points: v.number(),
-			score: v.number()
+			score: v.number(),
+			// The Score cutoff's effect on this Round's score: an exact hit reset it to zero, or it
+			// crossed the cutoff and triggered a loss. Absent when the score stayed below.
+			outcome: v.optional(v.union(v.literal('reset'), v.literal('crossed')))
 		})
 	)
 });
 export type RoundResult = Infer<typeof roundResultValidator>;
+
+// Apply the Score cutoff to an accumulated score: an exact hit resets it to zero, and crossing it
+// triggers a loss.
+export function applyCutoff(score: number, rules: Pick<RulesConfiguration, 'scoreCutoff'>) {
+	if (score === rules.scoreCutoff) return { score: 0, outcome: 'reset' as const };
+	if (score > rules.scoreCutoff) return { score, outcome: 'crossed' as const };
+	return { score };
+}
 
 // Remaining-card values. The King of Spades is an ordinary King unless its effect is enabled.
 export function cardPoints(card: Card, rules: Pick<RulesConfiguration, 'kingOfSpades'>) {
