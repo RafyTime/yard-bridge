@@ -1,40 +1,41 @@
 <script lang="ts">
 	import { useAuth } from '@mmailaender/convex-auth-svelte/svelte';
 	import { setMode, userPrefersMode } from 'mode-watcher';
+	import { useConvexClient } from 'convex-svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { Cancel01Icon, UserIcon } from '@hugeicons/core-free-icons';
+	import { Cancel01Icon, RefreshIcon, UserIcon } from '@hugeicons/core-free-icons';
 	import * as Avatar from '#lib/components/ui/avatar/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Drawer from '#lib/components/ui/drawer/index.js';
-	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { desktop } from '#lib/media.js';
-	import { initials } from '#lib/mocks/avatar.js';
-	import {
-		avatarCount,
-		displayName,
-		loadProfile,
-		profileAvatarUri,
-		saveProfile,
-		type MockProfile
-	} from '#lib/mocks/profile.js';
+	import { initials } from '#lib/initials.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale, locales, setLocale, type Locale } from '#lib/paraglide/runtime.js';
+	import { api } from '../../convex/_generated/api';
+	import {
+		checkUsername,
+		randomUsername,
+		usernameLimits,
+		type UsernameError
+	} from '../../convex/profiles';
+	import { cn } from '#lib/utils.js';
 
 	let {
 		signedIn,
-		email
+		viewer
 	}: {
 		signedIn: boolean;
 		/** Null while signed out or while the session's identity is still loading. */
-		email: string | null;
+		viewer: { email: string; username: string } | null;
 	} = $props();
 
 	const auth = useAuth();
+	const client = useConvexClient();
 	const languageNames = {
 		en: m.settings_language_en,
 		es: m.settings_language_es,
@@ -48,17 +49,49 @@
 	const isMode = (value: string): value is (typeof modes)[number][0] =>
 		modes.some(([mode]) => mode === value);
 	const isLocale = (value: string): value is Locale => locales.some((locale) => locale === value);
+	const usernameErrors = {
+		length: () => m.profile_username_length(usernameLimits),
+		characters: m.profile_username_characters,
+		letter: m.profile_username_letter
+	} satisfies Record<UsernameError, () => string>;
 
 	let open = $state(false);
-	let profile = $derived(email ? loadProfile(email) : null);
-	let saveFailed = $state(false);
 	let signingOut = $state(false);
 	let signOutFailed = $state(false);
+	// The field follows the saved username, including edits from another device, until typed in.
+	let draft = $derived(viewer?.username ?? '');
+	let touched = $state(false);
+	let saveFailed = $state(false);
+	const check = $derived(checkUsername(draft));
+	const invalid = $derived(touched && !check.ok);
 
-	function updateProfile(next: MockProfile) {
-		if (!email) return;
-		profile = next;
-		saveFailed = !saveProfile(email, next);
+	// The browser-local profile preview is gone; drop what it left behind.
+	$effect(() => {
+		try {
+			for (const key of Object.keys(localStorage))
+				if (key.startsWith('yard-bridge:mock-profile:')) localStorage.removeItem(key);
+		} catch {
+			// Blocked storage holds nothing to discard.
+		}
+	});
+
+	async function saveUsername() {
+		touched = true;
+		if (!check.ok || !viewer) return;
+		draft = check.username;
+		if (check.username === viewer.username) return;
+		saveFailed = false;
+		try {
+			await client.mutation(api.players.setUsername, { username: check.username });
+			touched = false;
+		} catch {
+			saveFailed = true;
+		}
+	}
+
+	function shuffleUsername() {
+		draft = randomUsername();
+		void saveUsername();
 	}
 
 	async function signOut() {
@@ -77,83 +110,68 @@
 </script>
 
 {#snippet trigger()}
-	{#if profile}
+	{#if viewer}
 		<Avatar.Root class="size-9"
-			><Avatar.Image src={profileAvatarUri(profile.avatar)} alt="" /><Avatar.Fallback
-				>{initials(profile.username)}</Avatar.Fallback
-			></Avatar.Root
+			><Avatar.Fallback>{initials(viewer.username)}</Avatar.Fallback></Avatar.Root
 		>
 	{:else}<HugeiconsIcon icon={UserIcon} size={22} aria-hidden="true" />{/if}
 {/snippet}
 
 {#snippet settings()}
 	<div class="flex flex-col gap-6 text-sm">
-		{#if profile && email}
-			<section class="flex flex-col gap-4" aria-labelledby="profile-heading">
-				<div class="flex min-w-0 items-center gap-3">
-					<Avatar.Root class="size-14"
-						><Avatar.Image src={profileAvatarUri(profile.avatar)} alt="" /><Avatar.Fallback
-							>{initials(profile.username)}</Avatar.Fallback
-						></Avatar.Root
-					>
-					<div class="flex min-w-0 flex-col gap-1">
-						<h3 id="profile-heading" class="truncate text-base font-semibold">
-							{displayName(profile, email)}
-						</h3>
-						<p class="text-xs text-muted-foreground">
-							<span class="sr-only">{m.account_email()}: </span><span class="break-all"
-								>{email}</span
-							>
-						</p>
-					</div>
-				</div>
-				<div class="flex flex-col gap-2 rounded-lg border border-dashed p-3">
-					<Badge variant="secondary" class="self-start">{m.profile_preview()}</Badge>
-					<p class="text-xs text-muted-foreground">{m.profile_preview_hint()}</p>
-				</div>
-				<Field.FieldGroup>
-					<Field.Field>
-						<Field.FieldLabel for="profile-username">{m.profile_username()}</Field.FieldLabel>
+		{#if viewer}
+			<section class="flex flex-col items-center gap-4">
+				<Avatar.Root class="size-24 text-2xl"
+					><Avatar.Fallback>{initials(viewer.username)}</Avatar.Fallback></Avatar.Root
+				>
+				<div class="flex w-full max-w-xs flex-col gap-1">
+					<label for="profile-username" class="sr-only">{m.profile_username()}</label>
+					<div class="flex items-center gap-1">
+						<!-- Spacer balances the refresh button so the name stays centred. -->
+						<span class="size-11 shrink-0" aria-hidden="true"></span>
 						<Input
 							id="profile-username"
-							class="min-h-11"
-							value={profile.username}
-							maxlength={32}
+							class="min-h-11 border-transparent text-center text-lg font-semibold shadow-none hover:border-input focus-visible:border-ring"
+							bind:value={draft}
+							maxlength={48}
 							autocomplete="nickname"
-							oninput={(event) =>
-								profile && updateProfile({ ...profile, username: event.currentTarget.value })}
+							aria-invalid={invalid}
+							aria-describedby="profile-username-help"
+							oninput={() => (touched = false)}
+							onblur={saveUsername}
+							onkeydown={(event) => event.key === 'Enter' && saveUsername()}
 						/>
-					</Field.Field>
-					<Field.FieldSet>
-						<Field.FieldLegend class="text-sm">{m.profile_avatar()}</Field.FieldLegend>
-						<ToggleGroup.Root
-							type="single"
-							spacing={2}
-							value={String(profile.avatar)}
-							onValueChange={(value) => {
-								const avatar = Number(value);
-								if (profile && value && Number.isInteger(avatar))
-									updateProfile({ ...profile, avatar });
-							}}
-							aria-label={m.profile_avatar()}
-							class="grid grid-cols-6 justify-items-center gap-1"
+						<Button
+							variant="ghost"
+							size="icon"
+							class="size-11 shrink-0"
+							onclick={shuffleUsername}
+							aria-label={m.profile_username_random()}
+							title={m.profile_username_random()}
+							><HugeiconsIcon icon={RefreshIcon} size={20} aria-hidden="true" /></Button
 						>
-							{#each Array.from({ length: avatarCount }, (_, index) => index) as index (index)}
-								<ToggleGroup.Item
-									value={String(index)}
-									aria-label={m.profile_avatar_option({ number: index + 1 })}
-									class="aspect-square size-auto w-full max-w-12 rounded-full p-0.5 data-[state=on]:ring-2 data-[state=on]:ring-primary"
-									><img
-										src={profileAvatarUri(index)}
-										alt=""
-										class="size-full rounded-full"
-									/></ToggleGroup.Item
-								>
-							{/each}
-						</ToggleGroup.Root>
-					</Field.FieldSet>
-				</Field.FieldGroup>
-				{#if saveFailed}<p role="alert" class="text-destructive">{m.profile_save_error()}</p>{/if}
+					</div>
+					<p
+						id="profile-username-help"
+						class={cn(
+							'text-center text-xs',
+							invalid ? 'text-destructive' : 'text-muted-foreground'
+						)}
+						role={invalid ? 'alert' : undefined}
+					>
+						{#if invalid && !check.ok}{usernameErrors[
+								check.error
+							]()}{:else}{m.profile_username_hint(usernameLimits)}{/if}
+					</p>
+					{#if saveFailed}<p role="alert" class="text-center text-xs text-destructive">
+							{m.profile_save_error()}
+						</p>{/if}
+				</div>
+				<p class="text-xs text-muted-foreground">
+					<span class="sr-only">{m.account_email()}: </span><span class="break-all"
+						>{viewer.email}</span
+					>
+				</p>
 			</section>
 			<Separator />
 		{/if}

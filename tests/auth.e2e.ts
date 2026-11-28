@@ -20,7 +20,16 @@ const test = base.extend<{ backend: Backend }>({
 	}
 });
 
-// Reads the mock identity name on the Seat row that shows `label` (a badge or Seat number).
+// Saves a username from the account sheet, as a player would.
+async function setUsername(page: Page, username: string) {
+	const account = await openAccount(page);
+	await account.getByLabel('Username', { exact: true }).fill(username);
+	await account.getByLabel('Username', { exact: true }).press('Enter');
+	await page.keyboard.press('Escape');
+	await expect(account).toHaveCount(0);
+}
+
+// Reads the username on the Seat row that shows `label` (a badge or Seat number).
 function seatIdentity(page: Page, label: string) {
 	return page
 		.getByRole('region', { name: 'Players', exact: true })
@@ -121,19 +130,35 @@ test('email code signs in, returns after reload and reopening, then signs out', 
 	await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0);
 	const account = await openAccount(page);
 	await expect(account.getByText('leo@example.com', { exact: true })).toBeVisible();
-	await expect(account.getByText('Preview', { exact: true })).toBeVisible();
-	await account.getByLabel('Username').fill('Lucky Otter');
-	await account.getByRole('radio', { name: 'Avatar 3', exact: true }).click();
+	const username = account.getByLabel('Username', { exact: true });
+	// Every new account starts with a random adjective-and-animal name.
+	await expect(username).toHaveValue(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+	await username.fill('---');
+	await username.press('Enter');
+	await expect(account.getByRole('alert')).toHaveText('Include at least one letter or number.');
+	await username.fill('  Lucky   Otter ');
+	await username.press('Enter');
+	await expect(username).toHaveValue('Lucky Otter');
+	await expect(account.getByRole('alert')).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await expect(account).toHaveCount(0);
 	await expect(
 		page.getByRole('button', { name: 'Account and settings', exact: true })
 	).toBeFocused();
+	// A value left by the former browser-local preview is discarded, not shown.
+	await page.evaluate(() =>
+		localStorage.setItem(
+			'yard-bridge:mock-profile:leo@example.com',
+			JSON.stringify({ username: 'Old Preview', avatar: 2 })
+		)
+	);
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
 	const reloaded = await openAccount(page);
-	await expect(reloaded.getByLabel('Username')).toHaveValue('Lucky Otter');
-	await expect(reloaded.getByRole('radio', { name: 'Avatar 3', exact: true })).toBeChecked();
+	await expect(reloaded.getByLabel('Username', { exact: true })).toHaveValue('Lucky Otter');
+	expect(
+		await page.evaluate(() => localStorage.getItem('yard-bridge:mock-profile:leo@example.com'))
+	).toBeNull();
 	await page.keyboard.press('Escape');
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
@@ -312,13 +337,16 @@ test('invitation waits for approval and an approved player returns without anoth
 	const gameURL = page.url();
 	await switchAccount(page, backend, invitation, 'guest@example.com');
 	await expect(page.getByRole('button', { name: 'Request a seat', exact: true })).toBeVisible();
+	await setUsername(page, 'Sly Fox');
 	await expect(page.getByText('Score cutoff', { exact: true })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Request a seat', exact: true }).click();
 	await expect(
 		page.getByRole('status').filter({ hasText: 'waiting for host approval' })
 	).toBeVisible();
 	await switchAccount(page, backend, gameURL, 'host@example.com');
-	await expect(page.getByText('guest@example.com', { exact: true })).toBeVisible();
+	// Host approvals name the player by username and never show their sign-in email.
+	await expect(page.getByText('Sly Fox', { exact: true })).toBeVisible();
+	await expect(page.getByText('guest@example.com')).toHaveCount(0);
 	await page.screenshot({ path: test.info().outputPath('seat-approval.png') });
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
@@ -345,13 +373,13 @@ test('invitation waits for approval and an approved player returns without anoth
 	await page.getByRole('radio', { name: 'Players', exact: true }).click();
 	await expect(page.getByText('2 of 4 seats occupied', { exact: true })).toBeVisible();
 	await expect(seatIdentity(page, 'Host')).toHaveText(hostName!);
-	const guestName = await seatIdentity(page, 'Seat 2').textContent();
-	expect(guestName).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+	const guestName = 'Sly Fox';
+	await expect(seatIdentity(page, 'Seat 2')).toHaveText(guestName);
 	await switchAccount(page, backend, invitation, 'guest@example.com');
 	await expect(page.getByText('Your seat is saved.', { exact: true })).toBeVisible();
 	await page.getByRole('radio', { name: 'Players', exact: true }).click();
 	await expect(page.getByText('2 of 4 seats occupied', { exact: true })).toBeVisible();
-	await expect(seatIdentity(page, 'You')).toHaveText(guestName!);
+	await expect(seatIdentity(page, 'You')).toHaveText(guestName);
 	await expect(seatIdentity(page, 'Host')).toHaveText(hostName!);
 	await page.reload();
 	await expect(page.getByText('Your seat is saved.', { exact: true })).toBeVisible();

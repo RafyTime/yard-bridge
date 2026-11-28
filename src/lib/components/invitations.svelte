@@ -85,6 +85,9 @@
 					>{m.invite_request()}</Button
 				>
 			{:else if invitation.data.status === 'pending'}<p role="status">{m.invite_pending()}</p>
+				{#if invitation.data.code}<p>
+						{m.invite_pending_code({ code: invitation.data.code })}
+					</p>{/if}
 			{:else if invitation.data.status === 'rejected'}<p role="status">
 					{m.invite_rejected()}
 				</p>{/if}
@@ -133,7 +136,12 @@
 			<ul class="flex flex-col gap-4">
 				{#each requests.data as request (request.id)}
 					<li class="flex min-w-0 flex-col gap-3 rounded-xl border p-4">
-						<p class="break-all">{request.email}</p>
+						<div class="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
+							<p class="font-medium break-words">{request.username}</p>
+							{#if request.code}<p class="font-mono text-sm text-muted-foreground">
+									{m.invite_request_code({ code: request.code })}
+								</p>{/if}
+						</div>
 						<div class="flex gap-2">
 							<Button
 								class="min-h-11"
