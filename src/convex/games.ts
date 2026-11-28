@@ -1,7 +1,10 @@
 import { ConvexError, v } from 'convex/values';
 import { mutation, query } from './_generated/server';
 import type { QueryCtx } from './_generated/server';
+import type { Id } from './_generated/dataModel';
 import { requirePlayer } from './access';
+import { profileOf } from './players';
+import { requestCode } from './profiles';
 import { currentRules, defaultRules, rulesValidator } from './rules';
 import schema from './schema';
 
@@ -9,6 +12,7 @@ const gameStatus = schema.tables.games.validator.fields.status;
 const gameSummary = v.object({ id: v.id('games'), name: v.string(), status: gameStatus });
 const seatView = v.object({
 	id: v.id('seats'),
+	username: v.string(),
 	isHost: v.boolean(),
 	score: v.number(),
 	ready: v.boolean()
@@ -89,15 +93,44 @@ export const view = query({
 				seats.length >= 2 &&
 				seats.length <= 4 &&
 				seats.every((item) => item.ready),
-			seats: seats.map((item) => ({
-				id: item._id,
-				isHost: item.userId === game.hostId,
-				score: item.score,
-				ready: item.ready
-			}))
+			seats: await Promise.all(
+				seats.map(async (item) => ({
+					id: item._id,
+					...(await playerProfile(ctx, item.userId)),
+					isHost: item.userId === game.hostId,
+					score: item.score,
+					ready: item.ready
+				}))
+			)
 		};
 	}
 });
+
+async function playerProfile(ctx: QueryCtx, userId: Id<'users'>) {
+	const user = await ctx.db.get('users', userId);
+	if (!user) throw new Error(`User ${userId} not found`);
+	return profileOf(user);
+}
+
+// Pending requests with their current profiles. Requests that look identical to another one carry
+// a short code, which the Host and that requester both see, so the Host can tell them apart.
+async function pendingRequests(ctx: QueryCtx, gameId: Id<'games'>) {
+	const requests = await ctx.db
+		.query('seatRequests')
+		.withIndex('by_gameId_and_status', (q) => q.eq('gameId', gameId).eq('status', 'pending'))
+		.take(100);
+	const profiled = await Promise.all(
+		requests.map(async (request) => ({ request, ...(await playerProfile(ctx, request.userId)) }))
+	);
+	// Add the avatar to this key once profiles have one.
+	const looks = (item: (typeof profiled)[number]) => item.username;
+	return profiled.map((item) => ({
+		...item,
+		code: profiled.some((other) => other !== item && looks(other) === looks(item))
+			? requestCode(item.request._id)
+			: null
+	}));
+}
 
 // Invitation previews deliberately omit rules, seats, and all private game state.
 export const invite = mutation({
@@ -154,12 +187,23 @@ export const invitation = query({
 			v.literal('rejected'),
 			v.literal('approved')
 		),
-		gameId: v.union(v.id('games'), v.null())
+		gameId: v.union(v.id('games'), v.null()),
+		// Shown on the waiting screen while the Host needs it to tell this request apart.
+		code: v.union(v.string(), v.null())
 	}),
 	handler: async (ctx, { token }) => {
 		const { game, seat, request } = await invitationContext(ctx, token);
-		if (seat) return { name: game.name, status: 'approved' as const, gameId: game._id };
-		return { name: game.name, status: request?.status ?? ('invited' as const), gameId: null };
+		if (seat) return { name: game.name, status: 'approved' as const, gameId: game._id, code: null };
+		const pending =
+			request?.status === 'pending'
+				? (await pendingRequests(ctx, game._id)).find((item) => item.request._id === request._id)
+				: undefined;
+		return {
+			name: game.name,
+			status: request?.status ?? ('invited' as const),
+			gameId: null,
+			code: pending?.code ?? null
+		};
 	}
 });
 export const requestSeat = mutation({
@@ -176,7 +220,6 @@ export const requestSeat = mutation({
 		await ctx.db.insert('seatRequests', {
 			gameId: game._id,
 			userId: player.id,
-			email: player.email,
 			status: 'pending'
 		});
 		return null;
@@ -184,16 +227,22 @@ export const requestSeat = mutation({
 });
 export const requests = query({
 	args: { gameId: v.id('games') },
-	returns: v.array(v.object({ id: v.id('seatRequests'), email: v.string() })),
+	returns: v.array(
+		v.object({
+			id: v.id('seatRequests'),
+			username: v.string(),
+			code: v.union(v.string(), v.null())
+		})
+	),
 	handler: async (ctx, { gameId }) => {
 		const player = await requirePlayer(ctx);
 		const game = await ctx.db.get('games', gameId);
 		if (!game || game.hostId !== player.id) throw new ConvexError('Host only');
-		const requests = await ctx.db
-			.query('seatRequests')
-			.withIndex('by_gameId_and_status', (q) => q.eq('gameId', gameId).eq('status', 'pending'))
-			.take(100);
-		return requests.map((request) => ({ id: request._id, email: request.email }));
+		return (await pendingRequests(ctx, gameId)).map(({ request, username, code }) => ({
+			id: request._id,
+			username,
+			code
+		}));
 	}
 });
 export const decideSeat = mutation({

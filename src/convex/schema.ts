@@ -8,6 +8,14 @@ import { finishValidator, roundResultValidator } from './roundScoring';
 
 export default defineSchema({
 	...authTables,
+	// The Player Profile lives on the account. Optional only because Convex Auth inserts the user
+	// before `initializeProfile` fills it in the same transaction; every player has one after that.
+	users: defineTable({
+		...authTables.users.validator.fields,
+		username: v.optional(v.string())
+	})
+		.index('email', ['email'])
+		.index('phone', ['phone']),
 	games: defineTable({
 		name: v.string(),
 		hostId: v.id('users'),
@@ -78,7 +86,9 @@ export default defineSchema({
 	seatRequests: defineTable({
 		gameId: v.id('games'),
 		userId: v.id('users'),
-		email: v.string(),
+		// Legacy: sign-in email is no longer shared with the Host. `initializeProfiles` clears it;
+		// drop the field once deployments have run it.
+		email: v.optional(v.string()),
 		status: v.union(v.literal('pending'), v.literal('rejected'))
 	})
 		.index('by_gameId', ['gameId'])

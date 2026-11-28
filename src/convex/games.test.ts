@@ -12,7 +12,8 @@ test('a player creates private games and resumes the same host seat in a new ses
 	const [first, second] = await t.run(async (ctx) => {
 		const userId = await ctx.db.insert('users', {
 			email: 'leo@example.com',
-			emailVerificationTime: 1
+			emailVerificationTime: 1,
+			username: 'Leo'
 		});
 		const first = await ctx.db.insert('authSessions', {
 			userId,

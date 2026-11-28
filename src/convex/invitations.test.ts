@@ -19,7 +19,8 @@ test('an invitation requests host approval before it grants a seat or private ga
 	expect(await guest.query(api.games.invitation, { token })).toEqual({
 		name: 'Evening',
 		status: 'invited',
-		gameId: null
+		gameId: null,
+		code: null
 	});
 	await expect(guest.query(api.games.view, { gameId })).rejects.toThrow('Game unavailable');
 	await guest.mutation(api.games.requestSeat, { token });
@@ -27,7 +28,7 @@ test('an invitation requests host approval before it grants a seat or private ga
 	expect(await guest.query(api.games.list, {})).toEqual([]);
 	const requests = await host.query(api.games.requests, { gameId });
 	expect(requests).toHaveLength(1);
-	expect(requests[0].email).toBe('guest@example.com');
+	expect(requests[0]).toEqual({ id: requests[0].id, username: 'guest', code: null });
 	await expect(guest.query(api.games.requests, { gameId })).rejects.toThrow('Host only');
 	await expect(
 		guest.mutation(api.games.decideSeat, { requestId: requests[0].id, approve: true })
@@ -39,7 +40,8 @@ test('an invitation requests host approval before it grants a seat or private ga
 	expect(await guest.query(api.games.invitation, { token })).toEqual({
 		name: 'Evening',
 		status: 'approved',
-		gameId
+		gameId,
+		code: null
 	});
 	await guest.mutation(api.games.requestSeat, { token });
 	expect((await guest.query(api.games.view, { gameId })).viewerSeatId).toBe(view.viewerSeatId);
@@ -57,7 +59,7 @@ test('only the host admits two to four players and rejected or excess requests g
 	await expect(guests[0].mutation(api.games.invite, { gameId })).rejects.toThrow('Host only');
 	for (const guest of guests) await guest.mutation(api.games.requestSeat, { token });
 	let requests = await host.query(api.games.requests, { gameId });
-	const rejected = requests.find((request) => request.email === 'rejected@example.com')!;
+	const rejected = requests.find((request) => request.username === 'rejected')!;
 	await host.mutation(api.games.decideSeat, { requestId: rejected.id, approve: false });
 	expect((await guests[4].query(api.games.invitation, { token })).status).toBe('rejected');
 	await expect(guests[4].query(api.games.view, { gameId })).rejects.toThrow('Game unavailable');
@@ -84,4 +86,51 @@ test('only the host admits two to four players and rejected or excess requests g
 	expect((await t.withIdentity({ subject }).query(api.games.view, { gameId })).viewerSeatId).toBe(
 		oldView.viewerSeatId
 	);
+});
+
+test('the lobby and Host approvals show current usernames, never sign-in email', async () => {
+	const { t, player } = await table();
+	const host = await player('host@example.com');
+	const guest = await player('guest@example.com');
+	const gameId = await host.mutation(api.games.create, { name: 'Evening' });
+	const token = await host.mutation(api.games.invite, { gameId });
+	await guest.mutation(api.games.requestSeat, { token });
+	await guest.mutation(api.players.setUsername, { username: 'Lucky Otter' });
+	const [request] = await host.query(api.games.requests, { gameId });
+	expect(request).toEqual({ id: request.id, username: 'Lucky Otter', code: null });
+	expect(
+		JSON.stringify(await t.run((ctx) => ctx.db.get('seatRequests', request.id)))
+	).not.toContain('guest@example.com');
+	await host.mutation(api.games.decideSeat, { requestId: request.id, approve: true });
+	await guest.mutation(api.players.setUsername, { username: 'Sly Fox' });
+	expect((await host.query(api.games.view, { gameId })).seats.map((seat) => seat.username)).toEqual(
+		['host', 'Sly Fox']
+	);
+});
+
+test('pending requests that look identical get a short code the requester also sees', async () => {
+	const { player } = await table();
+	const host = await player('host@example.com');
+	const gameId = await host.mutation(api.games.create, { name: 'Evening' });
+	const token = await host.mutation(api.games.invite, { gameId });
+	const [first, second, third] = await Promise.all(
+		['one', 'two', 'three'].map((name) => player(`${name}@example.com`))
+	);
+	for (const guest of [first, second, third])
+		await guest.mutation(api.games.requestSeat, { token });
+	await first.mutation(api.players.setUsername, { username: 'Lucky Otter' });
+	await second.mutation(api.players.setUsername, { username: 'Lucky Otter' });
+	const requests = await host.query(api.games.requests, { gameId });
+	const codes = requests.map((request) => request.code);
+	expect(codes[0]).toMatch(/^[A-HJ-NP-Z2-9]{4}$/);
+	expect(codes[1]).toMatch(/^[A-HJ-NP-Z2-9]{4}$/);
+	expect(codes[0]).not.toBe(codes[1]);
+	expect(codes[2]).toBeNull();
+	expect((await first.query(api.games.invitation, { token })).code).toBe(codes[0]);
+	expect((await third.query(api.games.invitation, { token })).code).toBeNull();
+	await second.mutation(api.players.setUsername, { username: 'Sly Fox' });
+	expect((await host.query(api.games.requests, { gameId })).map((request) => request.code)).toEqual(
+		[null, null, null]
+	);
+	expect((await first.query(api.games.invitation, { token })).code).toBeNull();
 });

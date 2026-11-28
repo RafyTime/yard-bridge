@@ -12,5 +12,5 @@ export async function requirePlayer(ctx: QueryCtx) {
 	const user = await ctx.db.get('users', userId);
 	if (!user?.email || user.emailVerificationTime === undefined)
 		throw new ConvexError('Sign in to continue');
-	return { id: user._id, email: user.email };
+	return { id: user._id, email: user.email, user };
 }

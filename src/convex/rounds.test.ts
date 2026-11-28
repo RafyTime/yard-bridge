@@ -52,7 +52,8 @@ test('the Host opens one durable private deal and freezes the reviewed rules', a
 	expect(await guest.query(api.games.invitation, { token })).toEqual({
 		name: 'Opening table',
 		status: 'approved',
-		gameId
+		gameId,
+		code: null
 	});
 	await guest.mutation(api.games.requestSeat, { token });
 	expect(await guest.query(api.rounds.view, { gameId })).toEqual(guestView);
