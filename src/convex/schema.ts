@@ -48,7 +48,7 @@ export default defineSchema({
 		// Set once the Round ends; every later turn command is rejected.
 		result: v.union(roundResultValidator, v.null()),
 		// Set when a Seat crossed the Score cutoff and two or more remain: the remaining Seats that
-		// voted to continue. The Game continues once all of them have.
+		// voted to continue. The decision stays open until all of them have; a vote to stop clears it.
 		continueVotes: v.optional(v.array(v.id('seats')))
 	}).index('by_gameId', ['gameId']),
 	roundHands: defineTable({

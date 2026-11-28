@@ -17,8 +17,8 @@
 	const viewer = $derived(game.seats.find((seat) => seat.id === game.viewerSeatId));
 	const ranking = $derived(
 		game.seats
-			.filter((seat) => seat.rank !== null)
-			.toSorted((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
+			.flatMap(({ rank, ...seat }) => (rank === null ? [] : [{ ...seat, rank }]))
+			.toSorted((a, b) => a.rank - b.rank)
 	);
 	const suitSymbols = { clubs: '♣', diamonds: '♦', hearts: '♥', spades: '♠' };
 	const suitNames = $derived({
@@ -126,14 +126,6 @@
 			: [...chosen, card];
 		selection = { roundId: table.id, version: table.version, cards };
 	}
-	// The remaining Seats' vote on continuing after a loss, while it is still open.
-	function openDecision(table: Round) {
-		const votes = table.continueVotes;
-		const remaining = (table.result?.hands ?? [])
-			.filter((hand) => hand.outcome !== 'crossed')
-			.map((hand) => hand.seatId);
-		return votes && votes.length < remaining.length ? { votes, remaining } : null;
-	}
 	function seatNumber(id: string) {
 		return game.seats.findIndex((seat) => seat.id === id) + 1;
 	}
@@ -207,7 +199,7 @@
 				{#each ranking as seat (seat.id)}<li class="flex flex-col">
 						<span class="font-semibold"
 							>{m.game_over_rank({
-								rank: seat.rank ?? 0,
+								rank: seat.rank,
 								number: seatNumber(seat.id),
 								score: seat.score
 							})}{seat.id === game.viewerSeatId ? ` · ${m.invite_you()}` : ''}</span
@@ -218,7 +210,9 @@
 					</li>{/each}
 			</ol>
 		</section>
-	{:else if viewer?.eliminatedInRound != null}<p role="status">{m.round_eliminated()}</p>{/if}
+	{:else if viewer && viewer.eliminatedInRound !== null}<p role="status">
+			{m.round_eliminated()}
+		</p>{/if}
 	<section class="flex flex-col gap-5" aria-labelledby="round-heading">
 		{#if round.error}<p role="alert">{m.round_load_error()}</p>
 		{:else if round.data}
@@ -300,7 +294,7 @@
 					</ul>
 					<!-- In a finished Game, the final ranking above replaces the next-Round controls. -->
 					{#if game.status === 'active'}
-						{@const decision = openDecision(table)}
+						{@const decision = table.decision}
 						{#if decision}
 							<section class="flex flex-col gap-3" aria-labelledby="decision-heading">
 								<h4 id="decision-heading" class="font-semibold">{m.round_decision_title()}</h4>

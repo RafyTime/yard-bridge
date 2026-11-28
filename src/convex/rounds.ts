@@ -183,8 +183,12 @@ export const view = query({
 		recentMoves: v.array(recentMoveValidator),
 		// Every Seat's final hand and points once the Round ends; hands stay private until then.
 		result: v.union(roundResultValidator, v.null()),
-		// The remaining Seats that voted to continue after a loss; null when there is no decision.
-		continueVotes: v.union(v.array(v.id('seats')), v.null())
+		// While the remaining Seats decide whether to continue after a loss: who decides, and who has
+		// voted to continue so far. Null when no decision is open.
+		decision: v.union(
+			v.object({ remaining: v.array(v.id('seats')), votes: v.array(v.id('seats')) }),
+			v.null()
+		)
 	}),
 	handler: async (ctx, { gameId }) => {
 		const player = await requirePlayer(ctx);
@@ -231,7 +235,13 @@ export const view = query({
 			seats: round.handCounts,
 			recentMoves: await recentMoves(ctx, round),
 			result: round.result,
-			continueVotes: round.continueVotes ?? null
+			decision:
+				round.result && round.continueVotes && pendingDecision(round, round.result)
+					? {
+							remaining: remainingHands(round.result).map((hand) => hand.seatId),
+							votes: round.continueVotes
+						}
+					: null
 		};
 	}
 });
@@ -381,7 +391,7 @@ export const vote = mutation({
 			throw new ConvexError('Only remaining players decide');
 		if (votes.includes(seat._id)) throw new ConvexError('You already voted');
 		const version = round.version + 1;
-		const continueVotes = choice ? [...votes, seat._id] : votes;
+		const continueVotes = choice ? [...votes, seat._id] : undefined;
 		await ctx.db.patch('rounds', round._id, { version, continueVotes });
 		await recordEvent(ctx, round._id, {
 			version,
@@ -389,7 +399,7 @@ export const vote = mutation({
 			event: { kind: 'vote', continue: choice }
 		});
 		if (!choice) await finishGame(ctx, round.gameId);
-		else if (continueVotes.length === remaining.length)
+		else if (continueVotes?.length === remaining.length)
 			for (const hand of result.hands)
 				if (hand.outcome === 'crossed')
 					await ctx.db.patch('seats', hand.seatId, { eliminatedInRound: round.number });

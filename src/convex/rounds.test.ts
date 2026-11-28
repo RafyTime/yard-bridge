@@ -2026,26 +2026,27 @@ test('the remaining players continue a group Game unanimously, and later elimina
 	const [host, second, third] = players;
 	let [view] = await views();
 	expect(view.result?.hands.map((hand) => hand.outcome)).toEqual([undefined, undefined, 'crossed']);
-	expect(view.continueVotes).toEqual([]);
+	expect(view.decision).toEqual({ remaining: [seatIds[0], seatIds[1]], votes: [] });
 	await expect(vote(third, view, true)).rejects.toThrow('Only remaining players decide');
 	await expect(nextRound(host, view, orderedDeck)).rejects.toThrow('Players are still deciding');
 	await vote(host, view, true);
 	await expect(vote(host, view, true)).rejects.toThrow('Round changed');
 	[view] = await views();
-	expect(view.continueVotes).toEqual([seatIds[0]]);
+	expect(view.decision?.votes).toEqual([seatIds[0]]);
 	expect(view.recentMoves[0]).toMatchObject({
 		seatId: seatIds[0],
 		event: { kind: 'vote', continue: true }
 	});
 	await vote(second, view, true);
 	[view] = await views();
+	expect(view.decision).toBeNull();
 	let game = await host.query(api.games.view, { gameId });
 	expect(game.status).toBe('active');
 	expect(game.seats.map((seat) => seat.eliminatedInRound)).toEqual([null, null, 1]);
 	await expect(vote(second, view, true)).rejects.toThrow('No decision to make');
 	await nextRound(host, view, dealDeck([cards('Kh'), cards('10h 10s')], card('9h')));
 	const [round2, , eliminated] = await views();
-	expect(round2).toMatchObject({ number: 2, starterSeatId: seatIds[0], continueVotes: null });
+	expect(round2).toMatchObject({ number: 2, starterSeatId: seatIds[0], decision: null });
 	expect(round2.seats.map((seat) => seat.seatId)).toEqual([seatIds[0], seatIds[1]]);
 	expect(eliminated).toMatchObject({ id: round2.id, hand: [], playable: [], canDraw: false });
 	await setScore(t, seatIds[0], 195);
@@ -2065,6 +2066,7 @@ test('one remaining player declining to continue ends the Game, ranked by score'
 	await vote(host, (await views())[0], false);
 	const [view] = await views();
 	expect(view.recentMoves[0].event).toEqual({ kind: 'vote', continue: false });
+	expect(view.decision).toBeNull();
 	await expect(vote(second, view, true)).rejects.toThrow('No decision to make');
 	await expect(nextRound(host, view, orderedDeck)).rejects.toThrow('The Game is over');
 	const game = await host.query(api.games.view, { gameId });
@@ -2085,7 +2087,7 @@ test('a simultaneous group loss leaving one active survivor ends the Game, and t
 	await setScore(t, seatIds[2], 195);
 	await playBatch(players[1], (await views())[0], '10h 10s');
 	const [view] = await views();
-	expect(view.continueVotes).toBeNull();
+	expect(view.decision).toBeNull();
 	const game = await players[0].query(api.games.view, { gameId });
 	expect(game.status).toBe('finished');
 	expect(game.seats.map(({ score, rank }) => ({ score, rank }))).toEqual([
