@@ -8,19 +8,17 @@ import {
 	avatarValidator,
 	checkUsername,
 	profileFields,
-	profileOf,
-	randomAvatar,
-	randomUsername
+	profileOf
 } from './profiles';
 
-/** Assigns the default Player Profile to an account that has none; later calls keep it. */
+/**
+ * Saves the default Player Profile an account already shows, filling only what is missing, so
+ * nothing visibly changes; later calls keep it.
+ */
 export async function initializeProfile(ctx: MutationCtx, userId: Id<'users'>) {
 	const user = await getUser(ctx, userId);
 	if (user.username !== undefined && user.avatar !== undefined) return;
-	await ctx.db.patch('users', userId, {
-		username: user.username ?? randomUsername(),
-		avatar: user.avatar ?? randomAvatar()
-	});
+	await ctx.db.patch('users', userId, profileOf(user));
 }
 
 export const viewer = query({

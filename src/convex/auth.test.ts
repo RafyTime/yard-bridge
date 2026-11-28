@@ -91,7 +91,7 @@ test('a delivered code grants only its player identity, refreshes, and cannot be
 	);
 });
 
-test('a new account gets a random profile once and keeps its choices on later sign-ins', async () => {
+test('a new account gets a default profile once and keeps its choices on later sign-ins', async () => {
 	const t = convexTest(schema, modules);
 	async function signIn(email: string) {
 		await t.action(api.auth.signIn, { provider: 'resend-otp', params: { email } });

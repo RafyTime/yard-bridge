@@ -112,9 +112,9 @@ export function randomAvatar(): Avatar {
 	return { illustration: pick(avatarIllustrations), color: pick(avatarColors) };
 }
 
-// Stand-in for accounts whose session predates Player Profiles, until sign-in or
-// `players:initializeProfiles` saves a random one. Derived from the id, so it never flickers.
-function defaultProfile(userId: string) {
+// The default Player Profile, derived from the id so it never flickers. Accounts from before
+// Player Profiles show it until sign-in or `players:initializeProfiles` saves this same profile.
+function defaultProfile(userId: Id<'users'>) {
 	const value = fnv1a(userId);
 	const at = <T>(items: readonly T[], shift: number) => items[(value >>> shift) % items.length]!;
 	return {

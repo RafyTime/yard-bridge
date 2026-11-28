@@ -131,7 +131,7 @@ test('email code signs in, returns after reload and reopening, then signs out', 
 	const account = await openAccount(page);
 	await expect(account.getByText('leo@example.com', { exact: true })).toBeVisible();
 	const username = account.getByLabel('Username', { exact: true });
-	// Every new account starts with a random adjective-and-animal name.
+	// Every new account starts with a default adjective-and-animal name.
 	await expect(username).toHaveValue(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
 	await username.fill('---');
 	await username.press('Enter');
@@ -337,7 +337,7 @@ test('a player composes an avatar mid-Game and the lobby shows it live', async (
 		.getByRole('listitem')
 		.filter({ has: page.getByText('Host', { exact: true }) })
 		.locator('img');
-	// Every new account starts with a saved random avatar.
+	// Every new account starts with a saved default avatar.
 	await expect(seatAvatar).toHaveAttribute('src', /^data:image\/svg\+xml,/);
 	const account = await openAccount(page);
 	const colors = account.getByRole('group', { name: 'Background color', exact: true });

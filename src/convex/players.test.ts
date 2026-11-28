@@ -41,7 +41,10 @@ test('existing accounts get a default username and avatar once, keeping what the
 			.unique();
 		await ctx.db.patch('users', user!._id, { username: 'Named' });
 	});
-	expect((await named.query(api.players.viewer, {})).username).toBe('Named');
+	// Saving the default profile keeps the placeholder each account already shows.
+	const placeholder = await legacy.query(api.players.viewer, {});
+	const namedPlaceholder = await named.query(api.players.viewer, {});
+	expect(namedPlaceholder.username).toBe('Named');
 	// More accounts than one batch, plus a Seat request that still stores the sign-in email.
 	const gameId = await kept.mutation(api.games.create, { name: 'Old game' });
 	await t.run(async (ctx) => {
@@ -70,12 +73,11 @@ test('existing accounts get a default username and avatar once, keeping what the
 	});
 	const assigned = await legacy.query(api.players.viewer, {});
 	expect(assigned.username).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
-	expect(assigned.avatar).toEqual({ illustration: expect.any(String), color: expect.any(String) });
-	const namedProfile = await named.query(api.players.viewer, {});
-	expect(namedProfile.username).toBe('Named');
+	expect(assigned).toEqual(placeholder);
+	expect(await named.query(api.players.viewer, {})).toEqual(namedPlaceholder);
 	await backfill();
 	expect(await legacy.query(api.players.viewer, {})).toEqual(assigned);
-	expect(await named.query(api.players.viewer, {})).toEqual(namedProfile);
+	expect(await named.query(api.players.viewer, {})).toEqual(namedPlaceholder);
 	expect(await kept.query(api.players.viewer, {})).toMatchObject({
 		username: 'Rafy',
 		avatar: { illustration: 'crown', color: 'rose' }
