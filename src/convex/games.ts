@@ -3,7 +3,7 @@ import { mutation, query } from './_generated/server';
 import type { QueryCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import { getUser, requirePlayer } from './access';
-import { profileFields, profileOf, requestCode, sameAvatar } from './profiles';
+import { profileFields, profileOf, requestCodes } from './profiles';
 import { currentRules, defaultRules, rulesValidator } from './rules';
 import schema from './schema';
 
@@ -119,15 +119,16 @@ async function pendingRequests(ctx: QueryCtx, gameId: Id<'games'>) {
 	const profiled = await Promise.all(
 		requests.map(async (request) => ({ request, ...(await playerProfile(ctx, request.userId)) }))
 	);
-	type Profiled = (typeof profiled)[number];
-	const looksLike = (a: Profiled, b: Profiled) =>
-		a.username === b.username && sameAvatar(a.avatar, b.avatar);
-	return profiled.map((item) => ({
-		...item,
-		code: profiled.some((other) => other !== item && looksLike(other, item))
-			? requestCode(item.request._id)
-			: null
-	}));
+	// Group lookalikes; the index returns requests oldest first, which keeps each group's codes stable.
+	const groups = new Map<string, Id<'seatRequests'>[]>();
+	for (const { request, username, avatar } of profiled) {
+		const key = JSON.stringify([username, avatar.illustration, avatar.color]);
+		groups.set(key, [...(groups.get(key) ?? []), request._id]);
+	}
+	const codes = new Map<Id<'seatRequests'>, string>();
+	for (const ids of groups.values())
+		if (ids.length > 1) requestCodes(ids).forEach((code, index) => codes.set(ids[index]!, code));
+	return profiled.map((item) => ({ ...item, code: codes.get(item.request._id) ?? null }));
 }
 
 // Invitation previews deliberately omit rules, seats, and all private game state.

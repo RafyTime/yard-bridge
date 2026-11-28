@@ -2,7 +2,7 @@
 // valid username and avatar are. See the Player Profile decision in GitHub issue #47.
 
 import { v, type Infer } from 'convex/values';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 
 // English-only word lists: generated names stay the same in every language.
 const adjectives = [
@@ -173,10 +173,25 @@ function fnv1a(text: string) {
 	return hash >>> 0;
 }
 
-/** A stable 4-character code derived from a Seat request id. */
-export function requestCode(requestId: string) {
-	const hash = fnv1a(requestId);
+// A 4-character code from 20 bits of a hash.
+function codeOf(text: string) {
+	const hash = fnv1a(text);
 	let code = '';
 	for (let index = 0; index < 4; index++) code += codeAlphabet[(hash >>> (index * 5)) & 31];
 	return code;
+}
+
+/**
+ * Distinct 4-character codes for a group of lookalike Seat requests, oldest first. Each code
+ * derives from its request id; a rare clash with an older request rehashes the newer id, so every
+ * read of the same group gives the same codes.
+ */
+export function requestCodes(requestIds: readonly Id<'seatRequests'>[]) {
+	const taken = new Set<string>();
+	return requestIds.map((id) => {
+		let code = codeOf(id);
+		for (let attempt = 1; taken.has(code); attempt++) code = codeOf(`${id}:${attempt}`);
+		taken.add(code);
+		return code;
+	});
 }

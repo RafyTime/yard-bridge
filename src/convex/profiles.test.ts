@@ -1,5 +1,6 @@
 import { expect, test } from 'vite-plus/test';
-import { checkUsername } from './profiles';
+import type { Id } from './_generated/dataModel';
+import { checkUsername, requestCodes } from './profiles';
 
 test('usernames are normalized before validation', () => {
 	expect(checkUsername('  Lucky \t  Otter ')).toEqual({ ok: true, username: 'Lucky Otter' });
@@ -20,4 +21,16 @@ test('usernames need 2 to 24 allowed characters with a letter or digit', () => {
 	expect(checkUsername('Otter 🦦')).toEqual({ ok: false, error: 'characters' });
 	expect(checkUsername('---')).toEqual({ ok: false, error: 'letter' });
 	expect(checkUsername("'' ")).toEqual({ ok: false, error: 'letter' });
+});
+
+test('lookalike Seat requests get distinct codes even when their ids hash alike', () => {
+	// These two ids share a 20-bit hash, so on their own they get the same code.
+	const older = 'request128' as Id<'seatRequests'>;
+	const newer = 'request6290' as Id<'seatRequests'>;
+	const [alone] = requestCodes([older]);
+	expect(requestCodes([newer])).toEqual([alone]);
+	const [first, second] = requestCodes([older, newer]);
+	expect(first).toBe(alone);
+	expect(second).not.toBe(first);
+	expect(second).toMatch(/^[A-HJ-NP-Z2-9]{4}$/);
 });
