@@ -244,7 +244,7 @@
 	"round_result_reset": "Hit the score cutoff exactly, so the game score resets to 0.",
 	"round_result_crossed": "Crossed the score cutoff of {cutoff}.",
 	"round_decision_title": "Continue the game?",
-	"round_decision_prompt": "A player crossed the score cutoff. The game continues without them only if every remaining player agrees.",
+	"round_decision_prompt": "The score cutoff was crossed. The game continues without the players who crossed it only if every remaining player agrees.",
 	"round_decision_continue": "Continue playing",
 	"round_decision_end": "End the game",
 	"round_decision_waiting": "Votes to continue so far: {voted} of {total}.",

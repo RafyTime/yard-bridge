@@ -2060,7 +2060,7 @@ test('the remaining players continue a group Game unanimously, and later elimina
 	]);
 });
 
-test('one remaining player declining to continue ends the Game, ranked by score', async () => {
+test('one remaining player declining to continue ends the Game, ranking players still in by score', async () => {
 	const { players, views, gameId } = await groupLoss();
 	const [host, second] = players;
 	await vote(host, (await views())[0], false);
