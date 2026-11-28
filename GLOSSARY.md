@@ -49,6 +49,9 @@ A player's place in a game, approved by the host and retained when that player r
 **Player Profile**:
 The username and avatar that represent a player across Games.
 
+**Request code**:
+A short code shown to the host and a requesting player while their pending Seat request has the same Player Profile as another, so the host can tell them apart.
+
 **Score cutoff**:
 The point total a player may reach exactly to reset their score; crossing it triggers the game's loss rule.
 
