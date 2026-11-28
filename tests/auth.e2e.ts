@@ -121,16 +121,17 @@ test('email code signs in, returns after reload and reopening, then signs out', 
 	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
 	await expect(page.getByText('leo@example.com', { exact: true })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0);
-	const account = await openAccount(page);
+	const accountTrigger = page.getByRole('button', { name: 'Account and settings', exact: true });
+	// Open from the keyboard so the drawer has a focused trigger to restore on WebKit.
+	await accountTrigger.press('Enter');
+	const account = page.getByRole('dialog', { name: 'Account and settings', exact: true });
 	await expect(account.getByText('leo@example.com', { exact: true })).toBeVisible();
 	await expect(account.getByText('Preview', { exact: true })).toBeVisible();
 	await account.getByLabel('Username').fill('Lucky Otter');
 	await account.getByRole('radio', { name: 'Avatar 3', exact: true }).click();
 	await page.keyboard.press('Escape');
 	await expect(account).toHaveCount(0);
-	await expect(
-		page.getByRole('button', { name: 'Account and settings', exact: true })
-	).toBeFocused();
+	await expect(accountTrigger).toBeFocused();
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
 	const reloaded = await openAccount(page);
@@ -379,7 +380,8 @@ test('Host reviews changed rules in a phone drawer and starts the Round', async 
 	await switchAccount(page, backend, gameURL, 'host@example.com');
 
 	const trigger = page.getByRole('button', { name: 'Review and start', exact: true });
-	await trigger.click();
+	// Keyboard activation gives the drawer a focused trigger to restore on close.
+	await trigger.press('Enter');
 	const drawer = page.getByRole('dialog');
 	await expect(drawer).toBeVisible();
 	// A bottom drawer spans the phone width and rests on the bottom edge.
@@ -404,7 +406,8 @@ test('Host reviews changed rules in a phone drawer and starts the Round', async 
 
 	// Wider screens keep a centred dialog.
 	await page.setViewportSize({ width: 1024, height: 768 });
-	await trigger.click();
+	await expect(trigger).toHaveAttribute('data-slot', 'dialog-trigger');
+	await trigger.press('Enter');
 	await expect(drawer).toBeVisible();
 	await expect
 		.poll(async () => {
@@ -416,6 +419,7 @@ test('Host reviews changed rules in a phone drawer and starts the Round', async 
 	await expect(trigger).toBeFocused();
 
 	await page.setViewportSize({ width: 360, height: 640 });
+	await expect(trigger).toHaveAttribute('data-slot', 'drawer-trigger');
 	await trigger.click();
 	await start.click();
 	await expect(page.getByRole('heading', { name: 'Round 1', exact: true })).toBeVisible();
