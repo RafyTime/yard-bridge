@@ -46,7 +46,10 @@ export default defineSchema({
 		// Consecutive passes with nothing left to draw or recycle; the Round ends once every Seat has.
 		exhaustedPasses: v.number(),
 		// Set once the Round ends; every later turn command is rejected.
-		result: v.union(roundResultValidator, v.null())
+		result: v.union(roundResultValidator, v.null()),
+		// Set when a Seat crossed the Score cutoff and two or more remain: the remaining Seats that
+		// voted to continue. The Game continues once all of them have.
+		continueVotes: v.optional(v.array(v.id('seats')))
 	}).index('by_gameId', ['gameId']),
 	roundHands: defineTable({
 		roundId: v.id('rounds'),
@@ -67,7 +70,9 @@ export default defineSchema({
 		gameId: v.id('games'),
 		userId: v.id('users'),
 		score: v.number(),
-		ready: v.boolean()
+		ready: v.boolean(),
+		// The Round whose loss Eliminated this Seat, once the remaining Seats chose to continue.
+		eliminatedInRound: v.optional(v.number())
 	})
 		.index('by_userId', ['userId'])
 		.index('by_gameId', ['gameId'])

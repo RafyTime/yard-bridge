@@ -13,7 +13,9 @@ export function laterStarter(
 	previousStarterId: Id<'seats'>,
 	seats: readonly { seatId: Id<'seats'>; score: number; points: number }[]
 ) {
-	if (policy === 'previous-starter') return previousStarterId;
+	// A previous starter Eliminated since then leaves the choice to chance.
+	if (policy === 'previous-starter' && seats.some((seat) => seat.seatId === previousStarterId))
+		return previousStarterId;
 	const tied = policy === 'highest-score' ? highest(highest(seats, 'score'), 'points') : seats;
 	if (tied.length === 1) return tied[0].seatId;
 	return tied[Math.floor(Math.random() * tied.length)].seatId;
