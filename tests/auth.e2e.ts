@@ -321,6 +321,49 @@ test('a player creates multiple games and reopens the same seat after reload', a
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('a player composes an avatar mid-Game and the lobby shows it live', async ({
+	page,
+	backend
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/');
+	await signInAs(page, backend, 'leo@example.com');
+	await page.getByRole('button', { name: 'New game', exact: true }).click();
+	await page.getByLabel('Game name').fill('Evening table');
+	await page.getByRole('button', { name: 'Create private game' }).click();
+	await expect(page.getByRole('heading', { name: 'Evening table' })).toBeVisible();
+	const seatAvatar = page
+		.getByRole('region', { name: 'Players', exact: true })
+		.getByRole('listitem')
+		.filter({ has: page.getByText('Host', { exact: true }) })
+		.locator('img');
+	// Every new account starts with a saved random avatar.
+	await expect(seatAvatar).toHaveAttribute('src', /^data:image\/svg\+xml,/);
+	const account = await openAccount(page);
+	const colors = account.getByRole('group', { name: 'Background color', exact: true });
+	const illustrations = account.getByRole('group', { name: 'Illustration', exact: true });
+	await expect(colors.getByRole('radio')).toHaveCount(8);
+	await expect(illustrations.getByRole('radio')).toHaveCount(18);
+	await colors.getByRole('radio', { name: 'Teal', exact: true }).click();
+	await illustrations.getByRole('radio', { name: 'Dealer visor', exact: true }).click();
+	await expect(colors.getByRole('radio', { name: 'Teal', exact: true })).toBeChecked();
+	const visor = illustrations.getByRole('radio', { name: 'Dealer visor', exact: true });
+	await expect(visor).toBeChecked();
+	await page.screenshot({ path: test.info().outputPath('avatar-composer.png') });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+	// Tiles draw each illustration in the current color, so the chosen tile is the saved avatar.
+	const chosen = await visor.locator('img').getAttribute('src');
+	await page.keyboard.press('Escape');
+	await expect(seatAvatar).toHaveAttribute('src', chosen!);
+	await page.reload();
+	await expect(seatAvatar).toHaveAttribute('src', chosen!);
+	const reloaded = await openAccount(page);
+	await expect(reloaded.getByRole('radio', { name: 'Teal', exact: true })).toBeChecked();
+	await expect(reloaded.getByRole('radio', { name: 'Dealer visor', exact: true })).toBeChecked();
+	await reloaded.getByRole('button', { name: 'Random avatar', exact: true }).click();
+	await expect(seatAvatar).not.toHaveAttribute('src', chosen!);
+});
+
 test('invitation waits for approval and an approved player returns without another request', async ({
 	page,
 	backend

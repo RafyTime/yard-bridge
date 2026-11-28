@@ -2,9 +2,9 @@
 	import { useAuth } from '@mmailaender/convex-auth-svelte/svelte';
 	import { setMode, userPrefersMode } from 'mode-watcher';
 	import { useConvexClient } from 'convex-svelte';
+	import type { FunctionReturnType } from 'convex/server';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Cancel01Icon, RefreshIcon, UserIcon } from '@hugeicons/core-free-icons';
-	import * as Avatar from '#lib/components/ui/avatar/index.js';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Drawer from '#lib/components/ui/drawer/index.js';
@@ -13,7 +13,6 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { desktop } from '#lib/media.js';
-	import { initials } from '#lib/initials.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale, locales, setLocale, type Locale } from '#lib/paraglide/runtime.js';
 	import { api } from '../../convex/_generated/api';
@@ -24,6 +23,8 @@
 		type UsernameError
 	} from '../../convex/profiles';
 	import { cn } from '#lib/utils.js';
+	import AvatarComposer from './avatar-composer.svelte';
+	import PlayerAvatar from './player-avatar.svelte';
 
 	let {
 		signedIn,
@@ -31,7 +32,7 @@
 	}: {
 		signedIn: boolean;
 		/** Null while signed out or while the session's identity is still loading. */
-		viewer: { email: string; username: string } | null;
+		viewer: FunctionReturnType<typeof api.players.viewer> | null;
 	} = $props();
 
 	const auth = useAuth();
@@ -111,62 +112,60 @@
 
 {#snippet trigger()}
 	{#if viewer}
-		<Avatar.Root class="size-9"
-			><Avatar.Fallback>{initials(viewer.username)}</Avatar.Fallback></Avatar.Root
-		>
+		<PlayerAvatar username={viewer.username} avatar={viewer.avatar} class="size-9" />
 	{:else}<HugeiconsIcon icon={UserIcon} size={22} aria-hidden="true" />{/if}
+{/snippet}
+
+{#snippet usernameField()}
+	<div class="flex w-full max-w-xs flex-col gap-1">
+		<label for="profile-username" class="sr-only">{m.profile_username()}</label>
+		<div class="flex items-center gap-1">
+			<!-- Spacer balances the refresh button so the name stays centred. -->
+			<span class="size-11 shrink-0" aria-hidden="true"></span>
+			<Input
+				id="profile-username"
+				class="min-h-11 border-transparent text-center text-lg font-semibold shadow-none hover:border-input focus-visible:border-ring"
+				bind:value={draft}
+				maxlength={48}
+				autocomplete="nickname"
+				aria-invalid={invalid}
+				aria-describedby="profile-username-help"
+				oninput={() => (touched = false)}
+				onblur={saveUsername}
+				onkeydown={(event) => event.key === 'Enter' && saveUsername()}
+			/>
+			<Button
+				variant="ghost"
+				size="icon"
+				class="size-11 shrink-0"
+				onclick={shuffleUsername}
+				aria-label={m.profile_username_random()}
+				title={m.profile_username_random()}
+				><HugeiconsIcon icon={RefreshIcon} size={20} aria-hidden="true" /></Button
+			>
+		</div>
+		<p
+			id="profile-username-help"
+			class={cn('text-center text-xs', invalid ? 'text-destructive' : 'text-muted-foreground')}
+			role={invalid ? 'alert' : undefined}
+		>
+			{#if invalid && !check.ok}{usernameErrors[check.error]()}{:else}{m.profile_username_hint(
+					usernameLimits
+				)}{/if}
+		</p>
+		{#if saveFailed}<p role="alert" class="text-center text-xs text-destructive">
+				{m.profile_save_error()}
+			</p>{/if}
+	</div>
 {/snippet}
 
 {#snippet settings()}
 	<div class="flex flex-col gap-6 text-sm">
 		{#if viewer}
-			<section class="flex flex-col items-center gap-4">
-				<Avatar.Root class="size-24 text-2xl"
-					><Avatar.Fallback>{initials(viewer.username)}</Avatar.Fallback></Avatar.Root
-				>
-				<div class="flex w-full max-w-xs flex-col gap-1">
-					<label for="profile-username" class="sr-only">{m.profile_username()}</label>
-					<div class="flex items-center gap-1">
-						<!-- Spacer balances the refresh button so the name stays centred. -->
-						<span class="size-11 shrink-0" aria-hidden="true"></span>
-						<Input
-							id="profile-username"
-							class="min-h-11 border-transparent text-center text-lg font-semibold shadow-none hover:border-input focus-visible:border-ring"
-							bind:value={draft}
-							maxlength={48}
-							autocomplete="nickname"
-							aria-invalid={invalid}
-							aria-describedby="profile-username-help"
-							oninput={() => (touched = false)}
-							onblur={saveUsername}
-							onkeydown={(event) => event.key === 'Enter' && saveUsername()}
-						/>
-						<Button
-							variant="ghost"
-							size="icon"
-							class="size-11 shrink-0"
-							onclick={shuffleUsername}
-							aria-label={m.profile_username_random()}
-							title={m.profile_username_random()}
-							><HugeiconsIcon icon={RefreshIcon} size={20} aria-hidden="true" /></Button
-						>
-					</div>
-					<p
-						id="profile-username-help"
-						class={cn(
-							'text-center text-xs',
-							invalid ? 'text-destructive' : 'text-muted-foreground'
-						)}
-						role={invalid ? 'alert' : undefined}
-					>
-						{#if invalid && !check.ok}{usernameErrors[
-								check.error
-							]()}{:else}{m.profile_username_hint(usernameLimits)}{/if}
-					</p>
-					{#if saveFailed}<p role="alert" class="text-center text-xs text-destructive">
-							{m.profile_save_error()}
-						</p>{/if}
-				</div>
+			<section class="flex flex-col items-center gap-5">
+				<AvatarComposer username={viewer.username} avatar={viewer.avatar}>
+					{@render usernameField()}
+				</AvatarComposer>
 				<p class="text-xs text-muted-foreground">
 					<span class="sr-only">{m.account_email()}: </span><span class="break-all"
 						>{viewer.email}</span
