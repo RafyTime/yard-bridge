@@ -76,17 +76,24 @@
 		}
 	});
 
+	// The latest username sent but not yet confirmed; `viewer` still shows the previous one.
+	let pendingUsername: string | undefined;
+
 	async function saveUsername() {
 		touched = true;
 		if (!check.ok || !viewer) return;
-		draft = check.username;
-		if (check.username === viewer.username) return;
+		const username = check.username;
+		draft = username;
+		if (username === (pendingUsername ?? viewer.username)) return;
+		pendingUsername = username;
 		saveFailed = false;
 		try {
-			await client.mutation(api.players.setUsername, { username: check.username });
+			await client.mutation(api.players.setUsername, { username });
 			touched = false;
 		} catch {
 			saveFailed = true;
+		} finally {
+			if (pendingUsername === username) pendingUsername = undefined;
 		}
 	}
 

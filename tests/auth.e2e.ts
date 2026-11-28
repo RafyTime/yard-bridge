@@ -321,6 +321,28 @@ test('a player creates multiple games and reopens the same seat after reload', a
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('a username reverted while its save is pending is still saved', async ({ page, backend }) => {
+	await page.goto('/');
+	await signInAs(page, backend, 'leo@example.com');
+	await setUsername(page, 'Alpha');
+	const account = await openAccount(page);
+	const username = account.getByLabel('Username', { exact: true });
+	const resume = backend.pauseNextMutation('players:setUsername');
+	await username.fill('Bravo');
+	await username.press('Enter');
+	await username.fill('Alpha');
+	await username.press('Enter');
+	// Alpha matches the last confirmed name, but Bravo is still pending, so Alpha is sent too.
+	await expect.poll(() => backend.mutationCalls('players:setUsername')).toBe(3);
+	resume();
+	await backend.settled();
+	await page.reload();
+	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
+	await expect((await openAccount(page)).getByLabel('Username', { exact: true })).toHaveValue(
+		'Alpha'
+	);
+});
+
 test('a player composes an avatar mid-Game and the lobby shows it live', async ({
 	page,
 	backend
@@ -703,7 +725,7 @@ test('Rules drafts follow clean updates, require explicit conflict reload, and s
 	await expect(page.getByRole('button', { name: 'Save configuration', exact: true })).toBeEnabled();
 	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await page.getByLabel('Score cutoff', { exact: true }).fill('350');
-	const resume = backend.pauseNextRulesUpdate();
+	const resume = backend.pauseNextMutation('gameRules:update');
 	await page.getByRole('button', { name: 'Apply rules', exact: true }).click();
 	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(page.getByLabel('Score cutoff', { exact: true })).toBeDisabled();
