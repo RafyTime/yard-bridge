@@ -4,12 +4,7 @@ import type { Id } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
 import type { MutationCtx } from './_generated/server';
 import { getUser, requirePlayer } from './access';
-import {
-	avatarValidator,
-	checkUsername,
-	profileFields,
-	profileOf
-} from './profiles';
+import { avatarValidator, checkUsername, profileFields, profileOf } from './profiles';
 
 /**
  * Saves the default Player Profile an account already shows, filling only what is missing, so
