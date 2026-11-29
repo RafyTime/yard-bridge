@@ -11,8 +11,15 @@
 	let { game }: { game: FunctionReturnType<typeof api.games.view> } = $props();
 	const client = useConvexClient();
 	const gameId = $derived(game.id);
-	const isActive = $derived(game.status === 'active');
-	const round = useQuery(api.rounds.view, () => (isActive ? { gameId } : 'skip'));
+	// A finished Game still shows its last Round beside the final ranking.
+	const hasRounds = $derived(game.status === 'active' || game.status === 'finished');
+	const round = useQuery(api.rounds.view, () => (hasRounds ? { gameId } : 'skip'));
+	const viewer = $derived(game.seats.find((seat) => seat.id === game.viewerSeatId));
+	const ranking = $derived(
+		game.seats
+			.flatMap(({ rank, ...seat }) => (rank === null ? [] : [{ ...seat, rank }]))
+			.toSorted((a, b) => a.rank - b.rank)
+	);
 	const suitSymbols = { clubs: '♣', diamonds: '♦', hearts: '♥', spades: '♠' };
 	const suitNames = $derived({
 		clubs: m.round_clubs(),
@@ -60,6 +67,7 @@
 		| { kind: 'draw' }
 		| { kind: 'accept' }
 		| { kind: 'cancel'; card: Card }
+		| { kind: 'vote'; continue: boolean }
 		| { kind: 'next' };
 	// Turn commands carry the viewed version, so a move chosen from an outdated table is rejected.
 	async function move(table: Round, command: Command) {
@@ -83,6 +91,9 @@
 					break;
 				case 'cancel':
 					await client.mutation(api.rounds.cancel, { ...turn, card: command.card });
+					break;
+				case 'vote':
+					await client.mutation(api.rounds.vote, { ...turn, continue: command.continue });
 					break;
 				case 'next':
 					await client.mutation(api.rounds.next, turn);
@@ -147,6 +158,10 @@
 			}
 			case 'cancel':
 				return m.round_event_cancel({ number, card: cardLabel(event.card) });
+			case 'vote':
+				return event.continue
+					? m.round_event_vote_continue({ number })
+					: m.round_event_vote_end({ number });
 			default:
 				return event satisfies never;
 		}
@@ -175,7 +190,29 @@
 		>{pending ? m.auth_working() : m.round_start()}</Button
 	>
 	{#if error}<p role="alert">{m.round_start_error()}</p>{/if}
-{:else if game.status === 'active'}
+{:else if hasRounds}
+	{#if game.status === 'finished'}
+		<section class="flex flex-col gap-3 rounded-xl border p-4" aria-labelledby="ranking-heading">
+			<h3 id="ranking-heading" class="text-xl font-semibold">{m.game_over_title()}</h3>
+			<p role="status">{m.game_over_hint()}</p>
+			<ol class="flex flex-col gap-2">
+				{#each ranking as seat (seat.id)}<li class="flex flex-col">
+						<span class="font-semibold"
+							>{m.game_over_rank({
+								rank: seat.rank,
+								number: seatNumber(seat.id),
+								score: seat.score
+							})}{seat.id === game.viewerSeatId ? ` · ${m.invite_you()}` : ''}</span
+						>
+						{#if seat.eliminatedInRound !== null}<span class="text-sm text-muted-foreground"
+								>{m.game_over_eliminated({ round: seat.eliminatedInRound })}</span
+							>{/if}
+					</li>{/each}
+			</ol>
+		</section>
+	{:else if viewer && viewer.eliminatedInRound !== null}<p role="status">
+			{m.round_eliminated()}
+		</p>{/if}
 	<section class="flex flex-col gap-5" aria-labelledby="round-heading">
 		{#if round.error}<p role="alert">{m.round_load_error()}</p>
 		{:else if round.data}
@@ -188,6 +225,7 @@
 			<h3 id="round-heading" class="text-xl font-semibold">
 				{m.round_title({ number: table.number })}
 			</h3>
+			{@const plays = table.seats.some((seat) => seat.seatId === game.viewerSeatId)}
 			<p>{m.round_starter({ number: seatNumber(table.starterSeatId) })}</p>
 			<div class="flex items-center justify-center gap-6 rounded-xl border bg-muted p-6">
 				<div class="flex flex-col items-center gap-2">
@@ -246,13 +284,51 @@
 								<p class="text-sm">
 									{m.round_result_points({ points: hand.points, score: hand.score })}
 								</p>
+								{#if hand.outcome === 'reset'}<p class="text-sm font-semibold">
+										{m.round_result_reset()}
+									</p>
+								{:else if hand.outcome === 'crossed'}<p class="text-sm font-semibold">
+										{m.round_result_crossed({ cutoff: game.rules.scoreCutoff })}
+									</p>{/if}
 							</li>{/each}
 					</ul>
-					{#if game.isHost}
-						<Button class="min-h-11" onclick={() => move(table, { kind: 'next' })} disabled={moving}
-							>{moving ? m.auth_working() : m.round_next()}</Button
-						>
-					{:else}<p>{m.round_next_waiting()}</p>{/if}
+					<!-- In a finished Game, the final ranking above replaces the next-Round controls. -->
+					{#if game.status === 'active'}
+						{@const decision = table.decision}
+						{#if decision}
+							<section class="flex flex-col gap-3" aria-labelledby="decision-heading">
+								<h4 id="decision-heading" class="font-semibold">{m.round_decision_title()}</h4>
+								<p>{m.round_decision_prompt()}</p>
+								<p role="status">
+									{m.round_decision_waiting({
+										voted: decision.votes.length,
+										total: decision.remaining.length
+									})}
+								</p>
+								{#if decision.votes.includes(game.viewerSeatId)}<p>{m.round_decision_voted()}</p>
+								{:else if decision.remaining.includes(game.viewerSeatId)}
+									<Button
+										class="min-h-11"
+										onclick={() => move(table, { kind: 'vote', continue: true })}
+										disabled={moving}
+										>{moving ? m.auth_working() : m.round_decision_continue()}</Button
+									>
+									<Button
+										variant="outline"
+										class="min-h-11"
+										onclick={() => move(table, { kind: 'vote', continue: false })}
+										disabled={moving}>{m.round_decision_end()}</Button
+									>
+								{:else}<p>{m.round_decision_others()}</p>{/if}
+							</section>
+						{:else if game.isHost}
+							<Button
+								class="min-h-11"
+								onclick={() => move(table, { kind: 'next' })}
+								disabled={moving}>{moving ? m.auth_working() : m.round_next()}</Button
+							>
+						{:else}<p>{m.round_next_waiting()}</p>{/if}
+					{/if}
 					{#if moveError}<p role="alert">{m.round_move_error()}</p>{/if}
 				</section>
 			{:else}
@@ -338,7 +414,7 @@
 						</li>{/each}
 				</ol>
 			</section>
-			{#if !table.result}
+			{#if !table.result && plays}
 				<h4 class="font-semibold">{m.round_hand()}</h4>
 				<ul class="flex flex-wrap gap-2" aria-label={m.round_hand()}>
 					{#each table.hand as card (cardKey(card))}

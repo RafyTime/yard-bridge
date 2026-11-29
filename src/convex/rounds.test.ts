@@ -1958,3 +1958,160 @@ test('a Bridge of four Jacks that empties the hand still deducts its finishing J
 		]
 	});
 });
+
+test('an exact Score cutoff hit resets the score to zero, independently of the King of Spades', async () => {
+	const { players, views, seatIds, gameId } = await opened(
+		[cards('Ks'), cards('10h 10s')],
+		card('9h'),
+		[],
+		{ kingOfSpades: true, scoreCutoff: 80 }
+	);
+	await playBatch(players[1], (await views())[0], '10h 10s');
+	const [view] = await views();
+	expect(view.result?.hands).toEqual([
+		{
+			seatId: seatIds[0],
+			cards: cards('Ks'),
+			finishBonus: 0,
+			points: 80,
+			score: 0,
+			outcome: 'reset'
+		},
+		{ seatId: seatIds[1], cards: [], finishBonus: 0, points: 0, score: 0 }
+	]);
+	const game = await players[0].query(api.games.view, { gameId });
+	expect(game).toMatchObject({ status: 'active', rules: { kingOfSpades: true, scoreCutoff: 80 } });
+	expect(game.seats.map((seat) => seat.score)).toEqual([0, 0]);
+});
+
+test('crossing the Score cutoff in a two-player Game ends it and ranks the survivor first', async () => {
+	const { players, views, seatIds, gameId } = await opened(
+		[cards('Qs Ah'), cards('10h 10s 10d')],
+		card('9h'),
+		[],
+		{ scoreCutoff: 64 }
+	);
+	await playBatch(players[1], (await views())[0], '10h 10s 10d');
+	const [view] = await views();
+	expect(view.result?.hands[0]).toMatchObject({ points: 65, score: 65, outcome: 'crossed' });
+	const game = await players[1].query(api.games.view, { gameId });
+	expect(game.status).toBe('finished');
+	expect(game.seats.map(({ id, score, rank }) => ({ id, score, rank }))).toEqual([
+		{ id: seatIds[0], score: 65, rank: 2 },
+		{ id: seatIds[1], score: 0, rank: 1 }
+	]);
+	await expect(nextRound(players[0], view, orderedDeck)).rejects.toThrow('The Game is over');
+});
+
+// Sets a Seat's accumulated score, standing in for earlier Rounds.
+const setScore = (t: Awaited<ReturnType<typeof table>>['t'], seatId: Id<'seats'>, score: number) =>
+	t.run((ctx) => ctx.db.patch('seats', seatId, { score }));
+
+const vote = (seat: Seated, view: { id: Id<'rounds'>; version: number }, choice: boolean) =>
+	seat.mutation(api.rounds.vote, {
+		roundId: view.id,
+		expectedVersion: view.version,
+		continue: choice
+	});
+
+// A three-player Round that Seat 2 finishes and Seat 3 loses on 205 points.
+async function groupLoss() {
+	const setup = await opened([cards('Kh'), cards('10h 10s'), cards('10c 9c')], card('9h'));
+	await setScore(setup.t, setup.seatIds[2], 195);
+	await playBatch(setup.players[1], (await setup.views())[0], '10h 10s');
+	return setup;
+}
+
+test('the remaining players continue a group Game unanimously, and later eliminations rank higher', async () => {
+	const { t, players, views, seatIds, gameId } = await groupLoss();
+	const [host, second, third] = players;
+	let [view] = await views();
+	expect(view.result?.hands.map((hand) => hand.outcome)).toEqual([undefined, undefined, 'crossed']);
+	expect(view.decision).toEqual({ remaining: [seatIds[0], seatIds[1]], votes: [] });
+	await expect(vote(third, view, true)).rejects.toThrow('Only remaining players decide');
+	await expect(nextRound(host, view, orderedDeck)).rejects.toThrow('Players are still deciding');
+	await vote(host, view, true);
+	await expect(vote(host, view, true)).rejects.toThrow('Round changed');
+	[view] = await views();
+	expect(view.decision?.votes).toEqual([seatIds[0]]);
+	expect(view.recentMoves[0]).toMatchObject({
+		seatId: seatIds[0],
+		event: { kind: 'vote', continue: true }
+	});
+	await vote(second, view, true);
+	[view] = await views();
+	expect(view.decision).toBeNull();
+	let game = await host.query(api.games.view, { gameId });
+	expect(game.status).toBe('active');
+	expect(game.seats.map((seat) => seat.eliminatedInRound)).toEqual([null, null, 1]);
+	await expect(vote(second, view, true)).rejects.toThrow('No decision to make');
+	await nextRound(host, view, dealDeck([cards('Kh'), cards('10h 10s')], card('9h')));
+	const [round2, , eliminated] = await views();
+	expect(round2).toMatchObject({ number: 2, starterSeatId: seatIds[0], decision: null });
+	expect(round2.seats.map((seat) => seat.seatId)).toEqual([seatIds[0], seatIds[1]]);
+	expect(eliminated).toMatchObject({ id: round2.id, hand: [], playable: [], canDraw: false });
+	await setScore(t, seatIds[0], 195);
+	await playBatch(second, round2, '10h 10s');
+	game = await host.query(api.games.view, { gameId });
+	expect(game.status).toBe('finished');
+	expect(game.seats.map(({ score, rank }) => ({ score, rank }))).toEqual([
+		{ score: 205, rank: 2 },
+		{ score: 0, rank: 1 },
+		{ score: 205, rank: 3 }
+	]);
+});
+
+test('one remaining player declining to continue ends the Game, ranking players still in by score', async () => {
+	const { players, views, gameId } = await groupLoss();
+	const [host, second] = players;
+	await vote(host, (await views())[0], false);
+	const [view] = await views();
+	expect(view.recentMoves[0].event).toEqual({ kind: 'vote', continue: false });
+	expect(view.decision).toBeNull();
+	await expect(vote(second, view, true)).rejects.toThrow('No decision to make');
+	await expect(nextRound(host, view, orderedDeck)).rejects.toThrow('The Game is over');
+	const game = await host.query(api.games.view, { gameId });
+	expect(game.status).toBe('finished');
+	expect(game.seats.map(({ score, rank }) => ({ score, rank }))).toEqual([
+		{ score: 10, rank: 2 },
+		{ score: 0, rank: 1 },
+		{ score: 205, rank: 3 }
+	]);
+});
+
+test('a simultaneous group loss leaving one active survivor ends the Game, and tied scores share a rank', async () => {
+	const { t, players, views, seatIds, gameId } = await opened(
+		[cards('Kh'), cards('10h 10s'), cards('10c 9c')],
+		card('9h')
+	);
+	await setScore(t, seatIds[0], 195);
+	await setScore(t, seatIds[2], 195);
+	await playBatch(players[1], (await views())[0], '10h 10s');
+	const [view] = await views();
+	expect(view.decision).toBeNull();
+	const game = await players[0].query(api.games.view, { gameId });
+	expect(game.status).toBe('finished');
+	expect(game.seats.map(({ score, rank }) => ({ score, rank }))).toEqual([
+		{ score: 205, rank: 2 },
+		{ score: 0, rank: 1 },
+		{ score: 205, rank: 2 }
+	]);
+});
+
+test('when every active player crosses together, the Game ends and ranks them by score', async () => {
+	const { players, views, gameId } = await opened(
+		[cards('Kc Kd Ks Kh'), cards('10d 10h 10s 10c Qc')],
+		card('9d'),
+		[],
+		{ scoreCutoff: 9 }
+	);
+	await playBatch(players[1], (await views())[0], '10d 10h 10s 10c');
+	const [view] = await views();
+	expect(view.result?.hands.map((hand) => hand.outcome)).toEqual(['crossed', 'crossed']);
+	const game = await players[0].query(api.games.view, { gameId });
+	expect(game.status).toBe('finished');
+	expect(game.seats.map(({ score, rank }) => ({ score, rank }))).toEqual([
+		{ score: 40, rank: 2 },
+		{ score: 10, rank: 1 }
+	]);
+});

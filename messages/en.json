@@ -273,5 +273,21 @@
 	"round_result_empty": "Seat {number} emptied their hand.",
 	"round_result_exhausted": "Nobody could play or draw, so the round ended.",
 	"round_result_multiplier": "Held cards count ×{multiplier} after the recycle.",
-	"round_result_finish_bonus": "Finish bonus: −{points}"
+	"round_result_finish_bonus": "Finish bonus: −{points}",
+	"round_result_reset": "Hit the score cutoff exactly, so the game score resets to 0.",
+	"round_result_crossed": "Crossed the score cutoff of {cutoff}.",
+	"round_decision_title": "Continue the game?",
+	"round_decision_prompt": "The score cutoff was crossed. The game continues without the players who crossed it only if every remaining player agrees.",
+	"round_decision_continue": "Continue playing",
+	"round_decision_end": "End the game",
+	"round_decision_waiting": "Votes to continue so far: {voted} of {total}.",
+	"round_decision_voted": "You voted to continue. Waiting for the other remaining players.",
+	"round_decision_others": "The remaining players are deciding whether to continue.",
+	"round_event_vote_continue": "Seat {number} voted to continue the game.",
+	"round_event_vote_end": "Seat {number} voted to end the game.",
+	"round_eliminated": "You were eliminated. You can still follow the table.",
+	"game_over_title": "Final ranking",
+	"game_over_hint": "The game is over.",
+	"game_over_rank": "{rank}. Seat {number} · {score} points",
+	"game_over_eliminated": "Eliminated in round {round}"
 }

@@ -3,6 +3,7 @@ import { mutation, query } from './_generated/server';
 import type { QueryCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import { getUser, requirePlayer } from './access';
+import { finalRanks } from './gameRanking';
 import { profileFields, profileOf, requestCodes } from './profiles';
 import { currentRules, defaultRules, rulesValidator } from './rules';
 import schema from './schema';
@@ -14,7 +15,10 @@ const seatView = v.object({
 	...profileFields,
 	isHost: v.boolean(),
 	score: v.number(),
-	ready: v.boolean()
+	ready: v.boolean(),
+	eliminatedInRound: v.union(v.number(), v.null()),
+	// The Seat's final rank once the Game is finished; null while it continues.
+	rank: v.union(v.number(), v.null())
 });
 const gameView = gameSummary.extend({
 	rules: rulesValidator,
@@ -79,6 +83,7 @@ export const view = query({
 			.query('seats')
 			.withIndex('by_gameId', (q) => q.eq('gameId', gameId))
 			.take(4);
+		const ranks = game.status === 'finished' ? finalRanks(seats) : null;
 		return {
 			id: game._id,
 			name: game.name,
@@ -98,7 +103,9 @@ export const view = query({
 					...(await playerProfile(ctx, item.userId)),
 					isHost: item.userId === game.hostId,
 					score: item.score,
-					ready: item.ready
+					ready: item.ready,
+					eliminatedInRound: item.eliminatedInRound ?? null,
+					rank: ranks?.get(item._id) ?? null
 				}))
 			)
 		};

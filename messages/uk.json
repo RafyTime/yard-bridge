@@ -273,5 +273,21 @@
 	"round_result_empty": "Місце {number} позбулося всіх карт.",
 	"round_result_exhausted": "Ніхто не міг ні зіграти, ні взяти карту, тому раунд завершено.",
 	"round_result_multiplier": "Карти в руці рахуються ×{multiplier} після перемішування.",
-	"round_result_finish_bonus": "Бонус за завершення: −{points}"
+	"round_result_finish_bonus": "Бонус за завершення: −{points}",
+	"round_result_reset": "Рахунок точно досяг межі, тому рахунок гри скинуто до 0.",
+	"round_result_crossed": "Перевищено межу рахунку {cutoff}.",
+	"round_decision_title": "Продовжити гру?",
+	"round_decision_prompt": "Межу рахунку перевищено. Гра продовжиться без тих, хто її перевищив, лише якщо погодяться всі інші гравці.",
+	"round_decision_continue": "Грати далі",
+	"round_decision_end": "Завершити гру",
+	"round_decision_waiting": "Голосів за продовження: {voted} з {total}.",
+	"round_decision_voted": "Ви проголосували за продовження. Чекаємо на інших гравців.",
+	"round_decision_others": "Гравці, що залишилися, вирішують, чи продовжувати гру.",
+	"round_event_vote_continue": "Місце {number} проголосувало за продовження гри.",
+	"round_event_vote_end": "Місце {number} проголосувало за завершення гри.",
+	"round_eliminated": "Вас вибуло. Ви можете й далі стежити за столом.",
+	"game_over_title": "Підсумковий рейтинг",
+	"game_over_hint": "Гру завершено.",
+	"game_over_rank": "{rank}. Місце {number} · {score} очок",
+	"game_over_eliminated": "Вибуло в раунді {round}"
 }
