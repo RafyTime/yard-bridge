@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { useAuth } from '@mmailaender/convex-auth-svelte/svelte';
 	import { setMode, userPrefersMode } from 'mode-watcher';
+	import { untrack } from 'svelte';
 	import { useConvexClient } from 'convex-svelte';
 	import type { FunctionReturnType } from 'convex/server';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
@@ -59,8 +60,14 @@
 	let open = $state(false);
 	let signingOut = $state(false);
 	let signOutFailed = $state(false);
-	// The field follows the saved username, including edits from another device, until typed in.
-	let draft = $derived(viewer?.username ?? '');
+	// The field follows the saved username, including edits from another device, except while
+	// the player has edits of their own that aren't saved yet.
+	let draft = $state('');
+	let editing = $state(false);
+	$effect.pre(() => {
+		const saved = viewer?.username ?? '';
+		if (!untrack(() => editing)) draft = saved;
+	});
 	let touched = $state(false);
 	let saveFailed = $state(false);
 	const check = $derived(checkUsername(draft));
@@ -84,12 +91,17 @@
 		if (!check.ok || !viewer) return;
 		const username = check.username;
 		draft = username;
-		if (username === (pendingUsername ?? viewer.username)) return;
+		if (username === (pendingUsername ?? viewer.username)) {
+			if (pendingUsername === undefined) editing = false;
+			return;
+		}
 		pendingUsername = username;
 		saveFailed = false;
 		try {
 			await client.mutation(api.players.setUsername, { username });
 			touched = false;
+			// Text typed while this save was pending stays until it's saved too.
+			if (draft === username) editing = false;
 		} catch {
 			saveFailed = true;
 		} finally {
@@ -99,6 +111,7 @@
 
 	function shuffleUsername() {
 		draft = randomUsername();
+		editing = true;
 		void saveUsername();
 	}
 
@@ -133,11 +146,13 @@
 				id="profile-username"
 				class="min-h-11 border-transparent text-center text-lg font-semibold shadow-none hover:border-input focus-visible:border-ring"
 				bind:value={draft}
-				maxlength={48}
 				autocomplete="nickname"
 				aria-invalid={invalid}
 				aria-describedby="profile-username-help"
-				oninput={() => (touched = false)}
+				oninput={() => {
+					touched = false;
+					editing = true;
+				}}
 				onblur={saveUsername}
 				onkeydown={(event) => event.key === 'Enter' && saveUsername()}
 			/>

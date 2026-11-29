@@ -344,6 +344,28 @@ test('a username reverted while its save is pending is still saved', async ({ pa
 	);
 });
 
+test('text typed while a username save is pending is kept and saved', async ({ page, backend }) => {
+	await page.goto('/');
+	await signInAs(page, backend, 'leo@example.com');
+	const account = await openAccount(page);
+	const username = account.getByLabel('Username', { exact: true });
+	const resume = backend.pauseNextMutation('players:setUsername');
+	await username.fill('Bravo');
+	await username.press('Enter');
+	await username.fill('Charlie');
+	resume();
+	await backend.settled();
+	// The confirmed Bravo must not replace the newer text.
+	await expect(username).toHaveValue('Charlie');
+	await username.press('Enter');
+	await backend.settled();
+	await page.reload();
+	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
+	await expect((await openAccount(page)).getByLabel('Username', { exact: true })).toHaveValue(
+		'Charlie'
+	);
+});
+
 test('a player composes an avatar mid-Game and the lobby shows it live', async ({
 	page,
 	backend
