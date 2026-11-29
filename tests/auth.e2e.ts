@@ -143,6 +143,8 @@ test('email code signs in, returns after reload and reopening, then signs out', 
 	await username.press('Enter');
 	await expect(username).toHaveValue('Lucky Otter');
 	await expect(account.getByRole('alert')).toHaveCount(0);
+	// Close only once the save is answered, so slow WebKit runners don't race the drawer.
+	await backend.settled();
 	await page.keyboard.press('Escape');
 	await expect(account).toHaveCount(0);
 	await expect(accountTrigger).toBeFocused();
