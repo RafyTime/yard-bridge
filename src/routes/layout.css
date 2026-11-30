@@ -138,4 +138,11 @@
 		transition-duration: 0.01ms !important;
 		scroll-behavior: auto !important;
 	}
+	/* Drawers wait for every exit animation before unmounting, with no timeout, so even a 0.01ms
+	one can leave a closed drawer mounted when WebKit stalls it. Drop their motion entirely. */
+	[data-vaul-drawer],
+	[data-vaul-overlay] {
+		animation: none !important;
+		transition: none !important;
+	}
 }
