@@ -113,7 +113,8 @@
 		}
 	}
 	// Host interventions and abandonment votes ask for confirmation first, keyed by action.
-	let confirming = $state<string | null>(null);
+	type ConfirmKey = 'stop' | 'abandon' | `remove:${string}`;
+	let confirming = $state<ConfirmKey | null>(null);
 	let intervening = $state(false);
 	let interventionError = $state(false);
 	async function intervene(action: () => Promise<null>) {
@@ -216,7 +217,7 @@
 	</fieldset>
 {/snippet}
 
-{#snippet confirmable(key: string, label: string, prompt: string, action: () => Promise<null>)}
+{#snippet confirmable(key: ConfirmKey, label: string, prompt: string, action: () => Promise<null>)}
 	{#if confirming === key}
 		<div class="flex flex-col gap-2">
 			<p role="status">{prompt}</p>
@@ -228,8 +229,13 @@
 					onclick={() => intervene(action)}
 					>{intervening ? m.auth_working() : m.intervene_confirm()}</Button
 				>
-				<Button variant="outline" class="min-h-11 flex-1" onclick={() => (confirming = null)}
-					>{m.ui_cancel()}</Button
+				<Button
+					variant="outline"
+					class="min-h-11 flex-1"
+					onclick={() => {
+						confirming = null;
+						interventionError = false;
+					}}>{m.ui_cancel()}</Button
 				>
 			</div>
 		</div>
@@ -248,6 +254,10 @@
 		<section class="flex flex-col gap-3 rounded-xl border p-4" aria-labelledby="ranking-heading">
 			<h3 id="ranking-heading" class="text-xl font-semibold">{m.game_over_title()}</h3>
 			<p role="status">{m.game_over_hint()}</p>
+			<!-- A finished Game whose last Round was stopped ended by removal, leaving one player. -->
+			{#if round.data?.result?.ending.kind === 'stopped' && ranking[0]}<p>
+					{m.game_over_forfeit({ number: seatNumber(ranking[0].id) })}
+				</p>{/if}
 			<ol class="flex flex-col gap-2">
 				{#each ranking as seat (seat.id)}<li class="flex flex-col">
 						<span class="font-semibold"
@@ -497,7 +507,8 @@
 										expectedVersion: table.version
 									})
 							)}{/if}
-						{#each inPlay as seat (seat.id)}
+						<!-- Who is still in play waits on an open continue vote, so removal waits too. -->
+						{#each table.decision ? [] : inPlay as seat (seat.id)}
 							{@const number = seatNumber(seat.id)}
 							{@const own = seat.id === game.viewerSeatId}
 							{@render confirmable(

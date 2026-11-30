@@ -2306,3 +2306,25 @@ test('only players still in play vote to abandon, and a removal clears the votes
 	const game = await host.query(api.games.view, { gameId });
 	expect(game).toMatchObject({ status: 'active', abandonVotes: [] });
 });
+
+test('an Eliminated Host passes Host control to the longest-seated player still in play', async () => {
+	const { t, players, views, seatIds, gameId } = await opened(
+		[cards('Kh'), cards('10h 10s'), cards('10c 9c')],
+		card('9h')
+	);
+	const [host, second, third] = players;
+	await setScore(t, seatIds[0], 195);
+	await playBatch(second, (await views())[0], '10h 10s');
+	await vote(second, (await views())[0], true);
+	await vote(third, (await views())[0], true);
+	const game = await third.query(api.games.view, { gameId });
+	expect(game.seats.map((seat) => [seat.isHost, seat.eliminatedInRound])).toEqual([
+		[false, 1],
+		[true, null],
+		[false, null]
+	]);
+	const [view] = await views();
+	await expect(nextRound(host, view, orderedDeck)).rejects.toThrow('Host only');
+	await nextRound(second, view, dealDeck([cards('Kh'), cards('10h 10s')], card('9h')), [0]);
+	expect((await views())[1].number).toBe(2);
+});
