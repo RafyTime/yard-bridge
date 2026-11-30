@@ -29,7 +29,10 @@ export default defineSchema({
 			v.literal('abandoned')
 		),
 		rules: storedRulesValidator,
-		version: v.number()
+		version: v.number(),
+		// Seats still in play that voted to abandon the Game. One refusal, or a change in who is
+		// still in play, clears it; once every Seat still in play has voted, the Game is abandoned.
+		abandonVotes: v.optional(v.array(v.id('seats')))
 	}),
 	rounds: defineTable({
 		gameId: v.id('games'),
@@ -83,7 +86,10 @@ export default defineSchema({
 		score: v.number(),
 		ready: v.boolean(),
 		// The Round whose loss Eliminated this Seat, once the remaining Seats chose to continue.
-		eliminatedInRound: v.optional(v.number())
+		eliminatedInRound: v.optional(v.number()),
+		// The Round in which the Host removed this Seat from the Game. Unlike an Eliminated player, a
+		// removed one is unranked.
+		removedInRound: v.optional(v.number())
 	})
 		.index('by_userId', ['userId'])
 		.index('by_gameId', ['gameId'])

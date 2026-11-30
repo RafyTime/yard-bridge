@@ -4,12 +4,13 @@ import type { Card } from './cards';
 import { cardValidator } from './cards';
 import type { RulesConfiguration } from './rules';
 
-// How a Round ended: a hand emptied, a Bridge was declared, or every Seat passed with nothing
-// left to draw or recycle.
+// How a Round ended: a hand emptied, a Bridge was declared, every Seat passed with nothing left
+// to draw or recycle, or a Host intervention stopped it unscored.
 export const roundEndingValidator = v.union(
 	v.object({ kind: v.literal('emptyHand'), seatId: v.id('seats') }),
 	v.object({ kind: v.literal('bridge'), seatId: v.id('seats') }),
-	v.object({ kind: v.literal('exhausted') })
+	v.object({ kind: v.literal('exhausted') }),
+	v.object({ kind: v.literal('stopped') })
 );
 
 // A Batch that ends the Round once it resolves: it emptied a hand or declared a Bridge. `jacks`

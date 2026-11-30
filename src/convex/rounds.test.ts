@@ -2115,3 +2115,194 @@ test('when every active player crosses together, the Game ends and ranks them by
 		{ score: 10, rank: 1 }
 	]);
 });
+
+// Host interventions: stopping a Round, removing a player, and abandoning the Game.
+
+const stopRound = (seat: Seated, view: { id: Id<'rounds'>; version: number }) =>
+	seat.mutation(api.interventions.stopRound, { roundId: view.id, expectedVersion: view.version });
+
+test('only the Host stops a Round in play, which adds no points and keeps earlier scores', async () => {
+	const { t, players, views, seatIds, gameId } = await opened(
+		[cards('Kh Qs'), cards('10h 10s 9c')],
+		card('9h')
+	);
+	const [host, guest] = players;
+	await setScore(t, seatIds[0], 40);
+	let [view] = await views();
+	await expect(stopRound(guest, view)).rejects.toThrow('Host only');
+	await expect(stopRound(host, { ...view, version: view.version - 1 })).rejects.toThrow(
+		'Round changed'
+	);
+	await stopRound(host, view);
+	await expect(stopRound(host, view)).rejects.toThrow('Round changed');
+	const [stopped, guestView] = await views();
+	expect(guestView.result).toEqual(stopped.result);
+	expect(stopped.result).toEqual({
+		ending: { kind: 'stopped' },
+		multiplier: 1,
+		hands: [
+			{ seatId: seatIds[0], cards: cards('Kh Qs'), finishBonus: 0, points: 0, score: 40 },
+			{ seatId: seatIds[1], cards: cards('10h 10s 9c'), finishBonus: 0, points: 0, score: 0 }
+		]
+	});
+	expect(stopped.recentMoves[0]).toEqual({
+		version: view.version + 1,
+		seatId: seatIds[0],
+		event: { kind: 'stop' }
+	});
+	await expect(playBatch(guest, stopped, '10h 10s')).rejects.toThrow('The Round is over');
+	await expect(stopRound(host, stopped)).rejects.toThrow('The Round is over');
+	const game = await host.query(api.games.view, { gameId });
+	expect(game.status).toBe('active');
+	expect(game.seats.map((seat) => seat.score)).toEqual([40, 0]);
+	await nextRound(host, stopped, dealDeck([cards('Kh'), cards('10h 10s')], card('9h')));
+	[view] = await views();
+	expect(view).toMatchObject({ number: 2, result: null });
+});
+
+const removeSeat = (seat: Seated, gameId: Id<'games'>, seatId: Id<'seats'>) =>
+	seat.mutation(api.interventions.removeSeat, { gameId, seatId });
+
+// A returning session for the same account, as after a lost connection or a new device.
+async function reconnect(t: Awaited<ReturnType<typeof table>>['t'], seat: Seated) {
+	const viewer = await seat.query(api.players.viewer, {});
+	const sessionId = await t.run((ctx) =>
+		ctx.db.insert('authSessions', { userId: viewer.id, expirationTime: Date.now() + 100000 })
+	);
+	return t.withIdentity({ subject: `${viewer.id}|${sessionId}` });
+}
+
+test('the Host removes a player mid-Round, unscored, and the sole remaining player wins by forfeit', async () => {
+	const { t, players, views, seatIds, gameId, player } = await opened(
+		[cards('Kh Qs'), cards('10h 10s 9c')],
+		card('9h')
+	);
+	const [host, guest] = players;
+	await setScore(t, seatIds[1], 30);
+	await expect(removeSeat(guest, gameId, seatIds[0])).rejects.toThrow('Host only');
+	await expect(removeSeat(await player(9), gameId, seatIds[1])).rejects.toThrow('Game unavailable');
+	await removeSeat(host, gameId, seatIds[1]);
+	await expect(removeSeat(host, gameId, seatIds[1])).rejects.toThrow('The Game is over');
+	const [view] = await views();
+	expect(view.result?.ending).toEqual({ kind: 'stopped' });
+	expect(view.result?.hands.map((hand) => hand.points)).toEqual([0, 0]);
+	expect(view.recentMoves[0]).toMatchObject({
+		seatId: seatIds[0],
+		event: { kind: 'remove', removedSeatId: seatIds[1] }
+	});
+	const game = await host.query(api.games.view, { gameId });
+	expect(game.status).toBe('finished');
+	expect(
+		game.seats.map(({ score, rank, removedInRound, eliminatedInRound }) => ({
+			score,
+			rank,
+			removedInRound,
+			eliminatedInRound
+		}))
+	).toEqual([
+		{ score: 0, rank: 1, removedInRound: null, eliminatedInRound: null },
+		{ score: 30, rank: null, removedInRound: 1, eliminatedInRound: null }
+	]);
+	const returning = await reconnect(t, guest);
+	expect(await returning.query(api.games.view, { gameId })).toMatchObject({
+		status: 'finished',
+		viewerSeatId: seatIds[1]
+	});
+	expect(await returning.query(api.rounds.view, { gameId })).toMatchObject({ id: view.id });
+	await expect(playBatch(returning, view, '10h 10s')).rejects.toThrow('The Round is over');
+	await expect(nextRound(host, view, orderedDeck)).rejects.toThrow('The Game is over');
+});
+
+test('when the Host leaves, Host control passes to the longest-seated remaining player', async () => {
+	const { t, players, views, seatIds, gameId } = await opened(
+		[cards('Kh'), cards('10h 10s'), cards('10c 9c')],
+		card('9h')
+	);
+	const [host, second, third] = players;
+	await removeSeat(host, gameId, seatIds[0]);
+	let game = await second.query(api.games.view, { gameId });
+	expect(game).toMatchObject({ status: 'active', isHost: true });
+	expect(game.seats.map((seat) => [seat.isHost, seat.removedInRound])).toEqual([
+		[false, 1],
+		[true, null],
+		[false, null]
+	]);
+	const [stopped] = await views();
+	await expect(nextRound(host, stopped, orderedDeck)).rejects.toThrow('Host only');
+	await expect(removeSeat(host, gameId, seatIds[1])).rejects.toThrow('Host only');
+	await expect(removeSeat(second, gameId, seatIds[0])).rejects.toThrow('not in play');
+	const newHost = await reconnect(t, second);
+	expect((await newHost.query(api.games.view, { gameId })).isHost).toBe(true);
+	await nextRound(newHost, stopped, dealDeck([cards('Kh'), cards('10h 10s')], card('9h')), [0]);
+	const [watching, round2] = await views();
+	expect(round2.seats.map((seat) => seat.seatId)).toEqual([seatIds[1], seatIds[2]]);
+	expect(watching).toMatchObject({ id: round2.id, hand: [], playable: [], canDraw: false });
+	await stopRound(newHost, round2);
+	await removeSeat(newHost, gameId, seatIds[2]);
+	game = await third.query(api.games.view, { gameId });
+	expect(game.status).toBe('finished');
+	expect(game.seats.map((seat) => [seat.rank, seat.removedInRound])).toEqual([
+		[null, 1],
+		[1, null],
+		[null, 2]
+	]);
+});
+
+test('the Host cannot remove a player while the remaining players decide whether to continue', async () => {
+	const { players, views, seatIds, gameId } = await groupLoss();
+	await expect(removeSeat(players[0], gameId, seatIds[1])).rejects.toThrow(
+		'Players are still deciding'
+	);
+	expect((await views())[0].recentMoves[0].event.kind).toBe('play');
+});
+
+const abandon = (seat: Seated, gameId: Id<'games'>, choice: boolean) =>
+	seat.mutation(api.interventions.abandon, { gameId, abandon: choice });
+
+test('a unanimous vote abandons an unfinished Game without a winner, and one refusal clears it', async () => {
+	const { t, players, views, seatIds, gameId, player } = await opened(
+		[cards('Kh Qs'), cards('10h 10s 9c')],
+		card('9h')
+	);
+	const [host, guest] = players;
+	await setScore(t, seatIds[0], 40);
+	await expect(abandon(await player(9), gameId, true)).rejects.toThrow('Game unavailable');
+	await expect(abandon(guest, gameId, false)).rejects.toThrow('No abandonment proposed');
+	await abandon(guest, gameId, true);
+	await expect(abandon(guest, gameId, true)).rejects.toThrow('You already voted');
+	let game = await host.query(api.games.view, { gameId });
+	expect(game).toMatchObject({ status: 'active', abandonVotes: [seatIds[1]] });
+	await abandon(host, gameId, false);
+	expect((await host.query(api.games.view, { gameId })).abandonVotes).toEqual([]);
+	await abandon(guest, gameId, true);
+	await abandon(await reconnect(t, host), gameId, true);
+	game = await guest.query(api.games.view, { gameId });
+	expect(game).toMatchObject({ status: 'abandoned', abandonVotes: [] });
+	expect(game.seats.map(({ score, rank }) => ({ score, rank }))).toEqual([
+		{ score: 40, rank: null },
+		{ score: 0, rank: null }
+	]);
+	expect(await guest.query(api.games.list, {})).toEqual([]);
+	const [view] = await views();
+	expect(view.result?.ending).toEqual({ kind: 'stopped' });
+	expect(view.result?.hands.map((hand) => hand.points)).toEqual([0, 0]);
+	expect(view.recentMoves[0]).toMatchObject({ seatId: seatIds[0], event: { kind: 'abandon' } });
+	await expect(playBatch(guest, view, '10h 10s')).rejects.toThrow('The Round is over');
+	await expect(nextRound(host, view, orderedDeck)).rejects.toThrow('The Game is over');
+	await expect(abandon(guest, gameId, true)).rejects.toThrow('The Game is over');
+	await expect(removeSeat(host, gameId, seatIds[1])).rejects.toThrow('The Game is over');
+});
+
+test('only players still in play vote to abandon, and a removal clears the votes', async () => {
+	const { players, seatIds, gameId } = await opened(
+		[cards('Kh'), cards('10h 10s'), cards('10c 9c')],
+		card('9h')
+	);
+	const [host, second, third] = players;
+	await abandon(second, gameId, true);
+	await abandon(third, gameId, true);
+	await removeSeat(host, gameId, seatIds[2]);
+	await expect(abandon(third, gameId, true)).rejects.toThrow('Only players still in play');
+	const game = await host.query(api.games.view, { gameId });
+	expect(game).toMatchObject({ status: 'active', abandonVotes: [] });
+});

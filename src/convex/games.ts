@@ -17,7 +17,8 @@ const seatView = v.object({
 	score: v.number(),
 	ready: v.boolean(),
 	eliminatedInRound: v.union(v.number(), v.null()),
-	// The Seat's final rank once the Game is finished; null while it continues.
+	removedInRound: v.union(v.number(), v.null()),
+	// The Seat's final rank once the Game is finished; null while it continues or for a removed Seat.
 	rank: v.union(v.number(), v.null())
 });
 const gameView = gameSummary.extend({
@@ -26,6 +27,8 @@ const gameView = gameSummary.extend({
 	isHost: v.boolean(),
 	viewerSeatId: v.id('seats'),
 	canStart: v.boolean(),
+	// Seats that voted to abandon the Game so far; empty when no abandonment is proposed.
+	abandonVotes: v.array(v.id('seats')),
 	seats: v.array(seatView)
 });
 
@@ -83,7 +86,10 @@ export const view = query({
 			.query('seats')
 			.withIndex('by_gameId', (q) => q.eq('gameId', gameId))
 			.take(4);
-		const ranks = game.status === 'finished' ? finalRanks(seats) : null;
+		const ranks =
+			game.status === 'finished'
+				? finalRanks(seats.filter((item) => item.removedInRound === undefined))
+				: null;
 		return {
 			id: game._id,
 			name: game.name,
@@ -97,6 +103,7 @@ export const view = query({
 				seats.length >= 2 &&
 				seats.length <= 4 &&
 				seats.every((item) => item.ready),
+			abandonVotes: game.abandonVotes ?? [],
 			seats: await Promise.all(
 				seats.map(async (item) => ({
 					id: item._id,
@@ -105,6 +112,7 @@ export const view = query({
 					score: item.score,
 					ready: item.ready,
 					eliminatedInRound: item.eliminatedInRound ?? null,
+					removedInRound: item.removedInRound ?? null,
 					rank: ranks?.get(item._id) ?? null
 				}))
 			)

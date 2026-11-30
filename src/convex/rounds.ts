@@ -113,8 +113,15 @@ export const next = mutation({
 		if (latest?._id !== round._id || round.version !== expectedVersion)
 			throw new ConvexError('Round changed. Review the latest table');
 		if (openDecision(round)) throw new ConvexError('Players are still deciding');
-		// Seats that crossed the cutoff were Eliminated when the rest chose to continue.
-		const remaining = remainingHands(result);
+		// Seats that crossed the cutoff were Eliminated when the rest chose to continue, and removed
+		// Seats left the Game.
+		const seats = await ctx.db
+			.query('seats')
+			.withIndex('by_gameId', (q) => q.eq('gameId', round.gameId))
+			.take(4);
+		const remaining = remainingHands(result).filter(({ seatId }) =>
+			seats.some((item) => item._id === seatId && item.removedInRound === undefined)
+		);
 		const deck = shuffle(orderedDeck);
 		const starterSeatId = laterStarter(round.rules.starterPolicy, round.starterSeatId, remaining);
 		await deal(ctx, {
@@ -208,8 +215,9 @@ export const view = query({
 			.query('roundHands')
 			.withIndex('by_roundId_and_seatId', (q) => q.eq('roundId', round._id).eq('seatId', seat._id))
 			.unique();
-		// An Eliminated player still watches the table, with no hand of their own.
-		if (!hand && seat.eliminatedInRound === undefined) throw new ConvexError('Game unavailable');
+		// An Eliminated or removed player still watches the table, with no hand of their own.
+		if (!hand && seat.eliminatedInRound === undefined && seat.removedInRound === undefined)
+			throw new ConvexError('Game unavailable');
 		const cards = hand?.cards ?? [];
 		const playable = playableCards(round, seat._id, cards);
 		const isTurn = round.currentSeatId === seat._id;
@@ -348,7 +356,10 @@ const remainingHands = (result: RoundResult) =>
 
 // The remaining Seats' open vote on continuing after a loss: who decides, and who has voted to
 // continue so far. Null when no Seat crossed, a vote to stop closed it, or every Seat agreed.
-function openDecision({ result, continueVotes: votes }: Pick<Round, 'result' | 'continueVotes'>) {
+export function openDecision({
+	result,
+	continueVotes: votes
+}: Pick<Round, 'result' | 'continueVotes'>) {
 	if (!result || !votes) return null;
 	const remaining = remainingHands(result).map((hand) => hand.seatId);
 	return votes.length < remaining.length ? { remaining, votes } : null;
@@ -396,10 +407,13 @@ export const vote = mutation({
 			event: { kind: 'vote', continue: choice }
 		});
 		if (!choice) await finishGame(ctx, round.gameId);
-		else if (continueVotes?.length === remaining.length)
+		else if (continueVotes?.length === remaining.length) {
 			for (const { seatId } of round.handCounts)
 				if (!remaining.includes(seatId))
 					await ctx.db.patch('seats', seatId, { eliminatedInRound: round.number });
+			// Who is still in play changed, so any vote to abandon starts over.
+			await ctx.db.patch('games', game._id, { abandonVotes: undefined, version: game.version + 1 });
+		}
 		return null;
 	}
 });
