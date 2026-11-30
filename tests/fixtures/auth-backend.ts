@@ -35,7 +35,7 @@ export async function authBackend(context: BrowserContext) {
 	let deliveryFails = false;
 	let dropNextAction = false;
 	let deliveryPause: Promise<void> | undefined;
-	let rulesUpdatePause: Promise<void> | undefined;
+	let mutationPause: { udfPath: string; until: Promise<void> } | undefined;
 	// Only a scripted Round start sees the scripted randomness; Playwright keeps the real Math.
 	const originalMath = globalThis.Math;
 	const startRandom = new AsyncLocalStorage<Math>();
@@ -56,6 +56,9 @@ export async function authBackend(context: BrowserContext) {
 	};
 
 	const refreshPeers = new Set<() => void>();
+	// Each socket's pending message work, and how many calls each mutation has received.
+	const socketWork = new Set<() => Promise<void>>();
+	const mutationCalls = new Map<string, number>();
 	await context.routeWebSocket(/\/api\/.*\/sync/, (socket) => {
 		let identity: { subject: string; issuer: string } | null = null;
 		let version = { querySet: 0, identity: 0, ts: 'AAAAAAAAAAA=' };
@@ -93,9 +96,17 @@ export async function authBackend(context: BrowserContext) {
 		const refresh = () => {
 			work = work.then(() => transition()).catch(() => {});
 		};
+		const pending = () => work;
 		refreshPeers.add(refresh);
-		socket.onClose(() => refreshPeers.delete(refresh));
+		socketWork.add(pending);
+		socket.onClose(() => {
+			refreshPeers.delete(refresh);
+			socketWork.delete(pending);
+		});
 		socket.onMessage((raw) => {
+			const received: ClientMessage = JSON.parse(String(raw));
+			if (received.type === 'Mutation')
+				mutationCalls.set(received.udfPath, (mutationCalls.get(received.udfPath) ?? 0) + 1);
 			work = work
 				.then(async () => {
 					const message: ClientMessage = JSON.parse(String(raw));
@@ -121,10 +132,10 @@ export async function authBackend(context: BrowserContext) {
 						await transition(message.newVersion);
 					} else if (message.type === 'Mutation') {
 						try {
-							if (message.udfPath === 'gameRules:update' && rulesUpdatePause) {
-								const pause = rulesUpdatePause;
-								rulesUpdatePause = undefined;
-								await pause;
+							if (message.udfPath === mutationPause?.udfPath) {
+								const { until } = mutationPause;
+								mutationPause = undefined;
+								await until;
 							}
 							const startMath = message.udfPath === 'rounds:start' ? nextStartMath : undefined;
 							if (startMath) nextStartMath = undefined;
@@ -198,12 +209,23 @@ export async function authBackend(context: BrowserContext) {
 		get code() {
 			return code;
 		},
-		pauseNextRulesUpdate() {
+		// Holds the next call to `udfPath` (and, in wire order, every message after it) until resumed.
+		pauseNextMutation(udfPath: string) {
 			let resume = () => {};
-			rulesUpdatePause = new Promise<void>((resolve) => {
-				resume = resolve;
-			});
+			mutationPause = {
+				udfPath,
+				until: new Promise<void>((resolve) => {
+					resume = resolve;
+				})
+			};
 			return () => resume();
+		},
+		mutationCalls(udfPath: string) {
+			return mutationCalls.get(udfPath) ?? 0;
+		},
+		// Resolves once every message received so far has been answered.
+		async settled() {
+			await Promise.all([...socketWork].map((pending) => pending()));
 		},
 		pauseNextDelivery() {
 			let resume = () => {};

@@ -91,6 +91,33 @@ test('a delivered code grants only its player identity, refreshes, and cannot be
 	);
 });
 
+test('a new account gets a default profile once and keeps its choices on later sign-ins', async () => {
+	const t = convexTest(schema, modules);
+	async function signIn(email: string) {
+		await t.action(api.auth.signIn, { provider: 'resend-otp', params: { email } });
+		const { tokens } = await t.action(api.auth.signIn, {
+			provider: 'resend-otp',
+			params: { email, code: deliveredCode }
+		});
+		const { payload } = await jwtVerify(tokens!.token, keys.publicKey, {
+			issuer,
+			audience: 'convex'
+		});
+		return t.withIdentity({ subject: payload.sub!, issuer });
+	}
+	const player = await signIn('leo@example.com');
+	const { username, avatar } = await player.query(api.players.viewer, {});
+	expect(username).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+	expect(avatar).toEqual({ illustration: expect.any(String), color: expect.any(String) });
+	await player.mutation(api.players.setUsername, { username: 'Rafy' });
+	await player.mutation(api.players.setAvatar, { avatar: { illustration: 'bow', color: 'mint' } });
+	const again = await signIn('leo@example.com');
+	expect(await again.query(api.players.viewer, {})).toMatchObject({
+		username: 'Rafy',
+		avatar: { illustration: 'bow', color: 'mint' }
+	});
+});
+
 test('wrong, expired, replaced, and wrong-email codes never grant a session', async () => {
 	const t = convexTest(schema, modules);
 	const email = 'leo@example.com';

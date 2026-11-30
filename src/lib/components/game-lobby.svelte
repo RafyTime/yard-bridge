@@ -3,8 +3,7 @@
 	import { api } from '../../convex/_generated/api';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import * as Avatar from '#lib/components/ui/avatar/index.js';
-	import { mockIdentity } from '#lib/mocks/players.js';
+	import PlayerAvatar from './player-avatar.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import Invitations from './invitations.svelte';
 	import GameRules from './game-rules.svelte';
@@ -22,16 +21,11 @@
 			</p>
 		</div>
 		<ul class="flex flex-col divide-y">
-			{#each game.seats as seat, index (seat.id)}{@const identity = mockIdentity(seat.id)}
+			{#each game.seats as seat, index (seat.id)}
 				<li class="flex min-w-0 items-center gap-3 py-4">
-					<!-- Decorative: the mock name beside it already identifies the Seat. -->
-					<Avatar.Root size="lg" aria-hidden="true"
-						><Avatar.Image src={identity.avatar} alt="" /><Avatar.Fallback
-							>{identity.initials}</Avatar.Fallback
-						></Avatar.Root
-					>
+					<PlayerAvatar username={seat.username} avatar={seat.avatar} size="lg" />
 					<div class="flex min-w-0 flex-1 flex-col gap-1.5">
-						<p class="truncate font-medium">{identity.name}</p>
+						<p class="truncate font-medium">{seat.username}</p>
 						<div class="flex flex-wrap items-center gap-1.5">
 							<p class="text-xs text-muted-foreground">{m.invite_seat({ number: index + 1 })}</p>
 							{#if seat.isHost}<Badge variant="outline">{m.invite_host()}</Badge

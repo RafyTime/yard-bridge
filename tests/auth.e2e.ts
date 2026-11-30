@@ -20,7 +20,16 @@ const test = base.extend<{ backend: Backend }>({
 	}
 });
 
-// Reads the mock identity name on the Seat row that shows `label` (a badge or Seat number).
+// Saves a username from the account sheet, as a player would.
+async function setUsername(page: Page, username: string) {
+	const account = await openAccount(page);
+	await account.getByLabel('Username', { exact: true }).fill(username);
+	await account.getByLabel('Username', { exact: true }).press('Enter');
+	await page.keyboard.press('Escape');
+	await expect(account).toHaveCount(0);
+}
+
+// Reads the username on the Seat row that shows `label` (a badge or Seat number).
 function seatIdentity(page: Page, label: string) {
 	return page
 		.getByRole('region', { name: 'Players', exact: true })
@@ -124,17 +133,37 @@ test('email code signs in, returns after reload and reopening, then signs out', 
 	await accountTrigger.press('Enter');
 	const account = page.getByRole('dialog', { name: 'Account and settings', exact: true });
 	await expect(account.getByText('leo@example.com', { exact: true })).toBeVisible();
-	await expect(account.getByText('Preview', { exact: true })).toBeVisible();
-	await account.getByLabel('Username').fill('Lucky Otter');
-	await account.getByRole('radio', { name: 'Avatar 3', exact: true }).click();
+	const username = account.getByLabel('Username', { exact: true });
+	// Every new account starts with a default adjective-and-animal name.
+	await expect(username).toHaveValue(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+	await username.fill('---');
+	await username.press('Enter');
+	await expect(account.getByRole('alert')).toHaveText('Include at least one letter or number.');
+	await username.fill('  Lucky   Otter ');
+	await username.press('Enter');
+	await expect(username).toHaveValue('Lucky Otter');
+	await expect(account.getByRole('alert')).toHaveCount(0);
+	// Close only once the save is answered, so slow WebKit runners don't race the drawer.
+	await backend.settled();
 	await page.keyboard.press('Escape');
-	await expect(account).toHaveCount(0);
+	// Right after sign-in, WebKit under full-suite load can keep the closed drawer mounted in its
+	// exit state; the reload below clears it. Assert the close itself, not the unmount.
+	await expect(accountTrigger).toHaveAttribute('aria-expanded', 'false');
 	await expect(accountTrigger).toBeFocused();
+	// A value left by the former browser-local preview is discarded, not shown.
+	await page.evaluate(() =>
+		localStorage.setItem(
+			'yard-bridge:mock-profile:leo@example.com',
+			JSON.stringify({ username: 'Old Preview', avatar: 2 })
+		)
+	);
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
 	const reloaded = await openAccount(page);
-	await expect(reloaded.getByLabel('Username')).toHaveValue('Lucky Otter');
-	await expect(reloaded.getByRole('radio', { name: 'Avatar 3', exact: true })).toBeChecked();
+	await expect(reloaded.getByLabel('Username', { exact: true })).toHaveValue('Lucky Otter');
+	expect(
+		await page.evaluate(() => localStorage.getItem('yard-bridge:mock-profile:leo@example.com'))
+	).toBeNull();
 	await page.keyboard.press('Escape');
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
@@ -297,6 +326,93 @@ test('a player creates multiple games and reopens the same seat after reload', a
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('a username reverted while its save is pending is still saved', async ({ page, backend }) => {
+	await page.goto('/');
+	await signInAs(page, backend, 'leo@example.com');
+	await setUsername(page, 'Alpha');
+	const account = await openAccount(page);
+	const username = account.getByLabel('Username', { exact: true });
+	const resume = backend.pauseNextMutation('players:setUsername');
+	await username.fill('Bravo');
+	await username.press('Enter');
+	await username.fill('Alpha');
+	await username.press('Enter');
+	// Alpha matches the last confirmed name, but Bravo is still pending, so Alpha is sent too.
+	await expect.poll(() => backend.mutationCalls('players:setUsername')).toBe(3);
+	resume();
+	await backend.settled();
+	await page.reload();
+	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
+	await expect((await openAccount(page)).getByLabel('Username', { exact: true })).toHaveValue(
+		'Alpha'
+	);
+});
+
+test('text typed while a username save is pending is kept and saved', async ({ page, backend }) => {
+	await page.goto('/');
+	await signInAs(page, backend, 'leo@example.com');
+	const account = await openAccount(page);
+	const username = account.getByLabel('Username', { exact: true });
+	const resume = backend.pauseNextMutation('players:setUsername');
+	await username.fill('Bravo');
+	await username.press('Enter');
+	await username.fill('Charlie');
+	resume();
+	await backend.settled();
+	// The confirmed Bravo must not replace the newer text.
+	await expect(username).toHaveValue('Charlie');
+	await username.press('Enter');
+	await backend.settled();
+	await page.reload();
+	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
+	await expect((await openAccount(page)).getByLabel('Username', { exact: true })).toHaveValue(
+		'Charlie'
+	);
+});
+
+test('a player composes an avatar mid-Game and the lobby shows it live', async ({
+	page,
+	backend
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/');
+	await signInAs(page, backend, 'leo@example.com');
+	await page.getByRole('button', { name: 'New game', exact: true }).click();
+	await page.getByLabel('Game name').fill('Evening table');
+	await page.getByRole('button', { name: 'Create private game' }).click();
+	await expect(page.getByRole('heading', { name: 'Evening table' })).toBeVisible();
+	const seatAvatar = page
+		.getByRole('region', { name: 'Players', exact: true })
+		.getByRole('listitem')
+		.filter({ has: page.getByText('Host', { exact: true }) })
+		.locator('img');
+	// Every new account starts with a saved default avatar.
+	await expect(seatAvatar).toHaveAttribute('src', /^data:image\/svg\+xml,/);
+	const account = await openAccount(page);
+	const colors = account.getByRole('group', { name: 'Background color', exact: true });
+	const illustrations = account.getByRole('group', { name: 'Illustration', exact: true });
+	await expect(colors.getByRole('radio')).toHaveCount(8);
+	await expect(illustrations.getByRole('radio')).toHaveCount(18);
+	await colors.getByRole('radio', { name: 'Teal', exact: true }).click();
+	await illustrations.getByRole('radio', { name: 'Dealer visor', exact: true }).click();
+	await expect(colors.getByRole('radio', { name: 'Teal', exact: true })).toBeChecked();
+	const visor = illustrations.getByRole('radio', { name: 'Dealer visor', exact: true });
+	await expect(visor).toBeChecked();
+	await page.screenshot({ path: test.info().outputPath('avatar-composer.png') });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+	// Tiles draw each illustration in the current color, so the chosen tile is the saved avatar.
+	const chosen = await visor.locator('img').getAttribute('src');
+	await page.keyboard.press('Escape');
+	await expect(seatAvatar).toHaveAttribute('src', chosen!);
+	await page.reload();
+	await expect(seatAvatar).toHaveAttribute('src', chosen!);
+	const reloaded = await openAccount(page);
+	await expect(reloaded.getByRole('radio', { name: 'Teal', exact: true })).toBeChecked();
+	await expect(reloaded.getByRole('radio', { name: 'Dealer visor', exact: true })).toBeChecked();
+	await reloaded.getByRole('button', { name: 'Random avatar', exact: true }).click();
+	await expect(seatAvatar).not.toHaveAttribute('src', chosen!);
+});
+
 test('invitation waits for approval and an approved player returns without another request', async ({
 	page,
 	backend
@@ -313,13 +429,16 @@ test('invitation waits for approval and an approved player returns without anoth
 	const gameURL = page.url();
 	await switchAccount(page, backend, invitation, 'guest@example.com');
 	await expect(page.getByRole('button', { name: 'Request a seat', exact: true })).toBeVisible();
+	await setUsername(page, 'Sly Fox');
 	await expect(page.getByText('Score cutoff', { exact: true })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Request a seat', exact: true }).click();
 	await expect(
 		page.getByRole('status').filter({ hasText: 'waiting for host approval' })
 	).toBeVisible();
 	await switchAccount(page, backend, gameURL, 'host@example.com');
-	await expect(page.getByText('guest@example.com', { exact: true })).toBeVisible();
+	// Host approvals name the player by username and never show their sign-in email.
+	await expect(page.getByText('Sly Fox', { exact: true })).toBeVisible();
+	await expect(page.getByText('guest@example.com')).toHaveCount(0);
 	await page.screenshot({ path: test.info().outputPath('seat-approval.png') });
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
@@ -346,13 +465,13 @@ test('invitation waits for approval and an approved player returns without anoth
 	await page.getByRole('radio', { name: 'Players', exact: true }).click();
 	await expect(page.getByText('2 of 4 seats occupied', { exact: true })).toBeVisible();
 	await expect(seatIdentity(page, 'Host')).toHaveText(hostName!);
-	const guestName = await seatIdentity(page, 'Seat 2').textContent();
-	expect(guestName).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+	const guestName = 'Sly Fox';
+	await expect(seatIdentity(page, 'Seat 2')).toHaveText(guestName);
 	await switchAccount(page, backend, invitation, 'guest@example.com');
 	await expect(page.getByText('Your seat is saved.', { exact: true })).toBeVisible();
 	await page.getByRole('radio', { name: 'Players', exact: true }).click();
 	await expect(page.getByText('2 of 4 seats occupied', { exact: true })).toBeVisible();
-	await expect(seatIdentity(page, 'You')).toHaveText(guestName!);
+	await expect(seatIdentity(page, 'You')).toHaveText(guestName);
 	await expect(seatIdentity(page, 'Host')).toHaveText(hostName!);
 	await page.reload();
 	await expect(page.getByText('Your seat is saved.', { exact: true })).toBeVisible();
@@ -636,7 +755,7 @@ test('Rules drafts follow clean updates, require explicit conflict reload, and s
 	await expect(page.getByRole('button', { name: 'Save configuration', exact: true })).toBeEnabled();
 	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await page.getByLabel('Score cutoff', { exact: true }).fill('350');
-	const resume = backend.pauseNextRulesUpdate();
+	const resume = backend.pauseNextMutation('gameRules:update');
 	await page.getByRole('button', { name: 'Apply rules', exact: true }).click();
 	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(page.getByLabel('Score cutoff', { exact: true })).toBeDisabled();

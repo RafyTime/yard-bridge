@@ -23,7 +23,7 @@
 			<!-- Sign-in state resets on its own: the form remounts after sign-out. -->
 			<AppBar
 				signedIn={auth.isAuthenticated}
-				email={auth.isAuthenticated ? (viewer.data?.email ?? null) : null}
+				viewer={auth.isAuthenticated ? (viewer.data ?? null) : null}
 			/>
 		</div>
 		<section
