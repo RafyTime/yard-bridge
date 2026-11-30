@@ -11,10 +11,15 @@
 	let { game }: { game: FunctionReturnType<typeof api.games.view> } = $props();
 	const client = useConvexClient();
 	const gameId = $derived(game.id);
-	// A finished Game still shows its last Round beside the final ranking.
-	const hasRounds = $derived(game.status === 'active' || game.status === 'finished');
+	// A finished or abandoned Game still shows its last Round beside the outcome.
+	const hasRounds = $derived(game.status !== 'lobby');
 	const round = useQuery(api.rounds.view, () => (hasRounds ? { gameId } : 'skip'));
 	const viewer = $derived(game.seats.find((seat) => seat.id === game.viewerSeatId));
+	// Seats neither Eliminated nor removed; only they decide on abandoning the Game.
+	const inPlay = $derived(
+		game.seats.filter((seat) => seat.eliminatedInRound === null && seat.removedInRound === null)
+	);
+	const viewerInPlay = $derived(inPlay.some((seat) => seat.id === game.viewerSeatId));
 	const ranking = $derived(
 		game.seats
 			.flatMap(({ rank, ...seat }) => (rank === null ? [] : [{ ...seat, rank }]))
@@ -107,6 +112,24 @@
 			moving = false;
 		}
 	}
+	// Host interventions and abandonment votes ask for confirmation first, keyed by action.
+	let confirming = $state<string | null>(null);
+	let intervening = $state(false);
+	let interventionError = $state(false);
+	async function intervene(action: () => Promise<null>) {
+		if (intervening) return;
+		intervening = true;
+		interventionError = false;
+		try {
+			await action();
+			confirming = null;
+		} catch (failure) {
+			console.error('Intervention failed', failure);
+			interventionError = true;
+		} finally {
+			intervening = false;
+		}
+	}
 	function cardLabel(card: Card) {
 		return m.round_card({ rank: card.rank, suit: suitNames[card.suit] });
 	}
@@ -162,6 +185,14 @@
 				return event.continue
 					? m.round_event_vote_continue({ number })
 					: m.round_event_vote_end({ number });
+			case 'stop':
+				return m.round_event_stop({ number });
+			case 'remove':
+				return event.removedSeatId === seatId
+					? m.round_event_leave({ number })
+					: m.round_event_remove({ number, removed: seatNumber(event.removedSeatId) });
+			case 'abandon':
+				return m.round_event_abandon({ number });
 			default:
 				return event satisfies never;
 		}
@@ -183,6 +214,28 @@
 			{/each}
 		</div>
 	</fieldset>
+{/snippet}
+
+{#snippet confirmable(key: string, label: string, prompt: string, action: () => Promise<null>)}
+	{#if confirming === key}
+		<div class="flex flex-col gap-2">
+			<p role="status">{prompt}</p>
+			<div class="flex gap-2">
+				<Button
+					variant="destructive"
+					class="min-h-11 flex-1"
+					disabled={intervening}
+					onclick={() => intervene(action)}
+					>{intervening ? m.auth_working() : m.intervene_confirm()}</Button
+				>
+				<Button variant="outline" class="min-h-11 flex-1" onclick={() => (confirming = null)}
+					>{m.ui_cancel()}</Button
+				>
+			</div>
+		</div>
+	{:else}<Button variant="outline" class="min-h-11" onclick={() => (confirming = key)}
+			>{label}</Button
+		>{/if}
 {/snippet}
 
 {#if game.status === 'lobby' && game.isHost}
@@ -209,7 +262,18 @@
 							>{/if}
 					</li>{/each}
 			</ol>
+			{#each game.seats as seat (seat.id)}{#if seat.removedInRound !== null}<p
+						class="text-sm text-muted-foreground"
+					>
+						{m.game_over_removed({ number: seatNumber(seat.id), round: seat.removedInRound })}
+					</p>{/if}{/each}
 		</section>
+	{:else if game.status === 'abandoned'}
+		<section class="flex flex-col gap-3 rounded-xl border p-4" aria-labelledby="abandoned-heading">
+			<h3 id="abandoned-heading" class="text-xl font-semibold">{m.game_abandoned_title()}</h3>
+			<p role="status">{m.game_abandoned_hint()}</p>
+		</section>
+	{:else if viewer && viewer.removedInRound !== null}<p role="status">{m.round_removed()}</p>
 	{:else if viewer && viewer.eliminatedInRound !== null}<p role="status">
 			{m.round_eliminated()}
 		</p>{/if}
@@ -253,6 +317,7 @@
 					{:else if table.result.ending.kind === 'emptyHand'}<p>
 							{m.round_result_empty({ number: seatNumber(table.result.ending.seatId) })}
 						</p>
+					{:else if table.result.ending.kind === 'stopped'}<p>{m.round_result_stopped()}</p>
 					{:else}<p>
 							{m.round_result_exhausted()}
 						</p>{/if}
@@ -414,6 +479,59 @@
 						</li>{/each}
 				</ol>
 			</section>
+			{#if game.status === 'active' && (game.isHost || viewerInPlay)}
+				{@const votes = game.abandonVotes}
+				<section
+					class="flex flex-col gap-3 rounded-xl border p-4"
+					aria-labelledby="interventions-heading"
+				>
+					<h4 id="interventions-heading" class="font-semibold">{m.intervene_title()}</h4>
+					{#if game.isHost}
+						{#if !table.result}{@render confirmable(
+								'stop',
+								m.intervene_stop(),
+								m.intervene_stop_prompt(),
+								() =>
+									client.mutation(api.interventions.stopRound, {
+										roundId: table.id,
+										expectedVersion: table.version
+									})
+							)}{/if}
+						{#each inPlay as seat (seat.id)}
+							{@const number = seatNumber(seat.id)}
+							{@const own = seat.id === game.viewerSeatId}
+							{@render confirmable(
+								`remove:${seat.id}`,
+								own ? m.intervene_leave() : m.intervene_remove({ number }),
+								own ? m.intervene_leave_prompt() : m.intervene_remove_prompt({ number }),
+								() => client.mutation(api.interventions.removeSeat, { gameId, seatId: seat.id })
+							)}
+						{/each}
+					{/if}
+					{#if viewerInPlay}
+						{#if votes.length}<p role="status">
+								{m.intervene_abandon_votes({ voted: votes.length, total: inPlay.length })}
+							</p>{/if}
+						{#if votes.includes(game.viewerSeatId)}<p>{m.intervene_abandon_voted()}</p>
+						{:else}{@render confirmable(
+								'abandon',
+								votes.length ? m.intervene_abandon_agree() : m.intervene_abandon(),
+								m.intervene_abandon_prompt(),
+								() => client.mutation(api.interventions.abandon, { gameId, abandon: true })
+							)}{/if}
+						{#if votes.length}<Button
+								variant="ghost"
+								class="min-h-11"
+								disabled={intervening}
+								onclick={() =>
+									intervene(() =>
+										client.mutation(api.interventions.abandon, { gameId, abandon: false })
+									)}>{m.intervene_abandon_refuse()}</Button
+							>{/if}
+					{/if}
+					{#if interventionError}<p role="alert">{m.intervene_error()}</p>{/if}
+				</section>
+			{/if}
 			{#if !table.result && plays}
 				<h4 class="font-semibold">{m.round_hand()}</h4>
 				<ul class="flex flex-wrap gap-2" aria-label={m.round_hand()}>
