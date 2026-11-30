@@ -114,7 +114,11 @@
 	}
 	// Host interventions and abandonment votes ask for confirmation first, keyed by action.
 	type ConfirmKey = 'stop' | 'abandon' | `remove:${string}`;
-	let confirming = $state<ConfirmKey | null>(null);
+	// A prompt belongs to the Round it was opened on, so a newly dealt Round closes it.
+	let confirming = $state<{ key: ConfirmKey; roundId: Round['id'] } | null>(null);
+	const confirmed = $derived(
+		confirming && confirming.roundId === round.data?.id ? confirming.key : null
+	);
 	let intervening = $state(false);
 	let interventionError = $state(false);
 	async function intervene(action: () => Promise<null>) {
@@ -218,7 +222,7 @@
 {/snippet}
 
 {#snippet confirmable(key: ConfirmKey, label: string, prompt: string, action: () => Promise<null>)}
-	{#if confirming === key}
+	{#if confirmed === key}
 		<div class="flex flex-col gap-2">
 			<p role="status">{prompt}</p>
 			<div class="flex gap-2">
@@ -239,7 +243,10 @@
 				>
 			</div>
 		</div>
-	{:else}<Button variant="outline" class="min-h-11" onclick={() => (confirming = key)}
+	{:else}<Button
+			variant="outline"
+			class="min-h-11"
+			onclick={() => (confirming = round.data ? { key, roundId: round.data.id } : null)}
 			>{label}</Button
 		>{/if}
 {/snippet}
@@ -514,7 +521,10 @@
 							{@render confirmable(
 								`remove:${seat.id}`,
 								own ? m.intervene_leave() : m.intervene_remove({ number }),
-								own ? m.intervene_leave_prompt() : m.intervene_remove_prompt({ number }),
+								[
+									own ? m.intervene_leave_prompt() : m.intervene_remove_prompt({ number }),
+									inPlay.length === 2 ? m.intervene_forfeit_warning() : ''
+								].join(' '),
 								() => client.mutation(api.interventions.removeSeat, { gameId, seatId: seat.id })
 							)}
 						{/each}

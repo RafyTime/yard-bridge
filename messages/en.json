@@ -314,5 +314,6 @@
 	"intervene_abandon_voted": "You voted to abandon. Waiting for the other players.",
 	"intervene_abandon_refuse": "Keep playing",
 	"intervene_error": "That did not go through. The table may have changed, so check it and try again.",
-	"game_over_forfeit": "Seat {number} wins by forfeit."
+	"game_over_forfeit": "Seat {number} wins by forfeit.",
+	"intervene_forfeit_warning": "Only one player would remain, so they win by forfeit and the game ends."
 }
