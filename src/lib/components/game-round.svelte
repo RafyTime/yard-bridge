@@ -254,8 +254,8 @@
 		<section class="flex flex-col gap-3 rounded-xl border p-4" aria-labelledby="ranking-heading">
 			<h3 id="ranking-heading" class="text-xl font-semibold">{m.game_over_title()}</h3>
 			<p role="status">{m.game_over_hint()}</p>
-			<!-- A finished Game whose last Round was stopped ended by removal, leaving one player. -->
-			{#if round.data?.result?.ending.kind === 'stopped' && ranking[0]}<p>
+			<!-- A Game that a removal finished left one player in play, who wins by forfeit. -->
+			{#if round.data?.recentMoves[0]?.event.kind === 'remove' && ranking[0]}<p>
 					{m.game_over_forfeit({ number: seatNumber(ranking[0].id) })}
 				</p>{/if}
 			<ol class="flex flex-col gap-2">

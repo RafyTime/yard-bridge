@@ -119,11 +119,14 @@ export const removeSeat = mutation({
 		await intervene(ctx, round, seat._id, { kind: 'remove', removedSeatId: seatId });
 		await ctx.db.patch('seats', seatId, { removedInRound: round.number });
 		const remaining = inPlay.filter((item) => item._id !== seatId);
+		// An active Game always has two or more Seats in play, so one remains to take Host control.
+		const successor = remaining[0];
+		if (!successor) throw new Error(`Game ${gameId} had no Seat in play besides ${seatId}`);
 		await ctx.db.patch('games', gameId, {
 			version: game.version + 1,
 			// Who is still in play changed, so any vote to abandon starts over.
 			abandonVotes: undefined,
-			hostId: removed.userId === game.hostId ? remaining[0].userId : game.hostId,
+			hostId: removed.userId === game.hostId ? successor.userId : game.hostId,
 			...(remaining.length < 2 && { status: 'finished' as const })
 		});
 		return null;

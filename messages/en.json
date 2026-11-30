@@ -294,7 +294,7 @@
 	"round_event_remove": "Seat {number} removed seat {removed} from the game.",
 	"round_event_leave": "Seat {number} left the game.",
 	"round_event_abandon": "Seat {number} cast the last vote to abandon the game.",
-	"round_result_stopped": "The host stopped this round, so it scores no points.",
+	"round_result_stopped": "This round was stopped, so it scores no points.",
 	"round_removed": "You were removed from this game. You can still follow the table.",
 	"game_over_removed": "Seat {number} · removed in round {round}, unranked",
 	"game_abandoned_title": "Game abandoned",

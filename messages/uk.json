@@ -294,7 +294,7 @@
 	"round_event_remove": "Місце {number} прибрало місце {removed} з гри.",
 	"round_event_leave": "Місце {number} покинуло гру.",
 	"round_event_abandon": "Місце {number} віддало останній голос за відмову від гри.",
-	"round_result_stopped": "Ведучий зупинив цей раунд, тому він не приносить очок.",
+	"round_result_stopped": "Цей раунд зупинено, тому він не приносить очок.",
 	"round_removed": "Вас прибрали з цієї гри. Ви можете й далі стежити за столом.",
 	"game_over_removed": "Місце {number} · прибрано в раунді {round}, без місця в рейтингу",
 	"game_abandoned_title": "Від гри відмовилися",

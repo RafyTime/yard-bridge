@@ -413,10 +413,19 @@ export const vote = mutation({
 					await ctx.db.patch('seats', seatId, { eliminatedInRound: round.number });
 			// An Eliminated Host can no longer play, so Host control passes to the longest-seated
 			// survivor; Round Seats keep seating order.
-			const survivors = await Promise.all(remaining.map((seatId) => ctx.db.get('seats', seatId)));
-			const hostId = survivors.some((survivor) => survivor?.userId === game.hostId)
+			const survivors = await Promise.all(
+				remaining.map(async (seatId) => {
+					const survivor = await ctx.db.get('seats', seatId);
+					if (!survivor) throw new Error(`Seat ${seatId} not found`);
+					return survivor;
+				})
+			);
+			// An open decision always has two or more remaining Seats.
+			const successor = survivors[0];
+			if (!successor) throw new Error(`Round ${round._id} decided with no remaining Seat`);
+			const hostId = survivors.some((survivor) => survivor.userId === game.hostId)
 				? game.hostId
-				: (survivors[0]?.userId ?? game.hostId);
+				: successor.userId;
 			// Who is still in play changed, so any vote to abandon starts over.
 			await ctx.db.patch('games', game._id, {
 				hostId,

@@ -5,7 +5,8 @@ import { cardValidator } from './cards';
 import type { RulesConfiguration } from './rules';
 
 // How a Round ended: a hand emptied, a Bridge was declared, every Seat passed with nothing left
-// to draw or recycle, or a Host intervention stopped it unscored.
+// to draw or recycle, or an intervention (a Host stop, a removal, or
+// the Game's abandonment) stopped it unscored.
 export const roundEndingValidator = v.union(
 	v.object({ kind: v.literal('emptyHand'), seatId: v.id('seats') }),
 	v.object({ kind: v.literal('bridge'), seatId: v.id('seats') }),
