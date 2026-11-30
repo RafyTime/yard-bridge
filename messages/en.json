@@ -303,9 +303,9 @@
 	"intervene_stop": "Stop this round",
 	"intervene_stop_prompt": "Stop the round for everyone? It scores no points, and earlier scores stay.",
 	"intervene_remove": "Remove seat {number}",
-	"intervene_remove_prompt": "Remove seat {number} from the game? The current round stops and scores no points.",
+	"intervene_remove_prompt": "Remove seat {number} from the game?",
 	"intervene_leave": "Leave the game",
-	"intervene_leave_prompt": "Leave the game? The current round stops and scores no points, and the longest-seated player becomes host.",
+	"intervene_leave_prompt": "Leave the game? The longest-seated player still in play becomes host.",
 	"intervene_confirm": "Confirm",
 	"intervene_abandon": "Propose abandoning the game",
 	"intervene_abandon_agree": "Agree to abandon",
@@ -315,5 +315,6 @@
 	"intervene_abandon_refuse": "Keep playing",
 	"intervene_error": "That did not go through. The table may have changed, so check it and try again.",
 	"game_over_forfeit": "Seat {number} wins by forfeit.",
-	"intervene_forfeit_warning": "Only one player would remain, so they win by forfeit and the game ends."
+	"intervene_forfeit_warning": "Only one player would remain, so they win by forfeit and the game ends.",
+	"intervene_stops_round": "The current round stops and scores no points."
 }

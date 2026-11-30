@@ -523,8 +523,12 @@
 								own ? m.intervene_leave() : m.intervene_remove({ number }),
 								[
 									own ? m.intervene_leave_prompt() : m.intervene_remove_prompt({ number }),
+									// Between Rounds, the last Round is already scored and stays as it is.
+									table.result ? '' : m.intervene_stops_round(),
 									inPlay.length === 2 ? m.intervene_forfeit_warning() : ''
-								].join(' '),
+								]
+									.filter(Boolean)
+									.join(' '),
 								() => client.mutation(api.interventions.removeSeat, { gameId, seatId: seat.id })
 							)}
 						{/each}
