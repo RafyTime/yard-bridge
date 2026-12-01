@@ -11,8 +11,11 @@ const issuer = 'https://auth-test.convex.site';
 const keys = await generateKeyPair('RS256', { extractable: true });
 const privateKey = await exportPKCS8(keys.privateKey);
 let deliveredCode = '';
+let deliveredMessage: { text: string; html?: string } | undefined;
 
 beforeEach(() => {
+	deliveredCode = '';
+	deliveredMessage = undefined;
 	vi.stubEnv('JWT_PRIVATE_KEY', privateKey);
 	vi.stubEnv('CONVEX_SITE_URL', issuer);
 	vi.stubEnv('SITE_URL', 'http://localhost:5173');
@@ -21,8 +24,8 @@ beforeEach(() => {
 	vi.stubGlobal(
 		'fetch',
 		vi.fn<typeof fetch>(async (_url, init) => {
-			const message: { text: string } = JSON.parse(String(init?.body));
-			deliveredCode = message.text.match(/\b\d{6}\b/)![0];
+			deliveredMessage = JSON.parse(String(init?.body)) as { text: string; html?: string };
+			deliveredCode = deliveredMessage.text.match(/\b\d{6}\b/)![0];
 			return Response.json({ id: 'test-email' });
 		})
 	);
@@ -37,6 +40,20 @@ afterEach(() => {
 test('an unsigned player cannot read a player identity', async () => {
 	const t = convexTest(schema, modules);
 	await expect(t.query(api.players.viewer, {})).rejects.toThrow('Sign in to continue');
+});
+
+test('the sign-in email sends the same code in plain text and HTML', async () => {
+	const t = convexTest(schema, modules);
+	await t.action(api.auth.signIn, {
+		provider: 'resend-otp',
+		params: { email: 'leo@example.com' }
+	});
+
+	expect(deliveredCode).toMatch(/^\d{6}$/);
+	expect(deliveredMessage).toMatchObject({
+		text: expect.stringContaining(`Your Yard Bridge code is ${deliveredCode}.`),
+		html: expect.stringContaining(`>${deliveredCode}</code>`)
+	});
 });
 
 test('a delivered code grants only its player identity, refreshes, and cannot be reused', async () => {
