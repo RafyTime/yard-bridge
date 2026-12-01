@@ -6,6 +6,13 @@ left off.
 
 [Open Yard Bridge](https://yard-bridge.rafy.dev) to see the current playtest build.
 
+To play with friends, sign in with an email code, create a private table, and
+share the lobby link. Friends sign in and request a seat for you to approve.
+
+This checkout supports two to four players, turn play with special-card effects,
+and scoring across rounds through the final standings. The hosted playtest may
+be on an earlier build.
+
 Specs and tasks live in [GitHub Issues](https://github.com/RafyTime/yard-bridge/issues).
 See the [migration index](docs/issue-tracker-migration.md) for former local tracker paths.
 
@@ -204,7 +211,7 @@ Setup follows the [Convex Auth manual setup](https://labs.convex.dev/auth/setup/
 [email OTP guide](https://labs.convex.dev/auth/config/otps), and the
 [adapter's client-only guide](https://github.com/mmailaender/convex-auth-svelte/blob/main/src/lib/svelte/README.md).
 
-## Private games, lobbies, and opening rounds
+## Private games and rounds
 
 After signing in, create a named private Game or reopen one from your unfinished
 Games. A `?game=...` URL opens the same approved Seat for that account on another
@@ -223,17 +230,16 @@ Once two to four players are ready, the Host can start the first Round. The serv
 shuffles, chooses a starter, deals, and freezes the rules in one mutation. The
 starter's final dealt card becomes the opening card. Each player sees only their
 own hand, shared card counts, top card, and opening state. Reconnecting reads the
-same persisted deal. Opening effects remain pending for the later turn-play
-tickets; card play and effect-resolution commands are not implemented yet.
+same persisted round, including moves already made. Players can play or draw
+cards and respond to special-card effects. The game scores each round, shows the
+results, and carries scores forward until the final standings.
 
 `src/convex/games.test.ts`, `invitations.test.ts`, `gameRules.test.ts`, and
 `rounds.test.ts` exercise authenticated public commands and authorized views.
 `tests/auth.e2e.ts` drives sign-in through approval, rules review, Round start,
 and reload using the real client adapter with an in-memory backend. It also
-checks English and Ukrainian phone layouts. These isolated checks do not sync
-the shared Convex deployment or change Railway. Hosted verification of the new
-Game functions requires a separately authorized backend sync to the intended
-test deployment.
+checks turn play, special-card effects, and English and Ukrainian phone layouts
+against the in-memory backend.
 
 ## Quality checks and CI
 
