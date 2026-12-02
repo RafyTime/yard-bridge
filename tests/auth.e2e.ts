@@ -1005,3 +1005,39 @@ test('a stacked 8 effect waits on its target, who accepts the draw and is skippe
 	await expect(page.getByText('Місце 1: 8 карт', { exact: false })).toBeVisible();
 	await expect(page.getByRole('status').filter({ hasText: 'Візьміть з колоди' })).toHaveCount(0);
 });
+
+test('the Host is warned before removing a player, and the sole remaining player wins by forfeit', async ({
+	page,
+	backend
+}) => {
+	test.slow();
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/');
+	await signInAs(page, backend, 'host@example.com');
+	await page.getByRole('button', { name: 'New game', exact: true }).click();
+	await page.getByLabel('Game name').fill('Interrupted table');
+	await page.getByRole('button', { name: 'Create private game' }).click();
+	const invitation = await invitationLink(page);
+	const gameURL = page.url();
+	await switchAccount(page, backend, invitation, 'guest@example.com');
+	await page.getByRole('button', { name: 'Request a seat', exact: true }).click();
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await page.getByRole('button', { name: 'Approve', exact: true }).click();
+	await reviewRules(page);
+	await switchAccount(page, backend, invitation, 'guest@example.com');
+	await reviewRules(page);
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await page.getByRole('button', { name: 'Review and start', exact: true }).click();
+	await page.getByRole('button', { name: 'Start first round', exact: true }).click();
+	const controls = page.getByRole('region', { name: 'Table controls', exact: true });
+	await controls.getByRole('button', { name: 'Remove seat 2', exact: true }).click();
+	await expect(
+		controls.getByRole('status').filter({ hasText: 'they win by forfeit and the game ends' })
+	).toBeVisible();
+	await controls.getByRole('button', { name: 'Confirm', exact: true }).click();
+	await expect(page.getByText('Seat 1 wins by forfeit.', { exact: true })).toBeVisible();
+	await expect(
+		page.getByText('Seat 2 · removed in round 1, unranked', { exact: true })
+	).toBeVisible();
+	await expect(page.getByText('This round was stopped, so it scores no points.')).toBeVisible();
+});

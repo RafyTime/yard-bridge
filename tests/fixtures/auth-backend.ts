@@ -29,7 +29,8 @@ export async function authBackend(context: BrowserContext) {
 		'./players.ts': () => import('../../src/convex/players'),
 		'./games.ts': () => import('../../src/convex/games'),
 		'./gameRules.ts': () => import('../../src/convex/gameRules'),
-		'./rounds.ts': () => import('../../src/convex/rounds')
+		'./rounds.ts': () => import('../../src/convex/rounds'),
+		'./interventions.ts': () => import('../../src/convex/interventions')
 	});
 	let code = '';
 	let deliveryFails = false;

@@ -57,3 +57,9 @@ The point total a player may reach exactly to reset their score; crossing it tri
 
 **Eliminated player**:
 A player who crossed the score cutoff and left active play after the remaining players chose to continue the game.
+
+**Removed player**:
+A player the Host took out of an active Game, for example when real life interrupts the table. The Round in play stops and scores nothing, and the removed player is left unranked. A Host who removes their own Seat leaves the Game, and Host control passes to the longest-seated player still in play.
+
+**Abandoned game**:
+An unfinished Game that every player still in play agreed to end. It has no winner and no ranking.

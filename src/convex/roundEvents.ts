@@ -34,7 +34,13 @@ export const roundEventValidator = v.union(
 	// The target played this Ace to cancel the whole pending effect.
 	v.object({ kind: v.literal('cancel'), card: cardValidator }),
 	// After a loss, a remaining Seat voted to continue the Game or to end it.
-	v.object({ kind: v.literal('vote'), continue: v.boolean() })
+	v.object({ kind: v.literal('vote'), continue: v.boolean() }),
+	// The Host stopped the Round in play; it scores nothing.
+	v.object({ kind: v.literal('stop') }),
+	// The Host removed a Seat from the Game, stopping the Round if it was in play.
+	v.object({ kind: v.literal('remove'), removedSeatId: v.id('seats') }),
+	// The last vote that abandoned the Game, stopping the Round if it was in play.
+	v.object({ kind: v.literal('abandon') })
 );
 export type RoundEvent = Infer<typeof roundEventValidator>;
 

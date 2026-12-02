@@ -18,6 +18,7 @@ import type * as gameRules from "../gameRules.js";
 import type * as games from "../games.js";
 import type * as health from "../health.js";
 import type * as http from "../http.js";
+import type * as interventions from "../interventions.js";
 import type * as players from "../players.js";
 import type * as profiles from "../profiles.js";
 import type * as roundEvents from "../roundEvents.js";
@@ -44,6 +45,7 @@ declare const fullApi: ApiFromModules<{
   games: typeof games;
   health: typeof health;
   http: typeof http;
+  interventions: typeof interventions;
   players: typeof players;
   profiles: typeof profiles;
   roundEvents: typeof roundEvents;
