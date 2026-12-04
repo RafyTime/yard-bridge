@@ -10,6 +10,8 @@
 	import { api } from '../convex/_generated/api';
 
 	const auth = useAuth();
+	// The sign-in card stays up after verification while it offers installation.
+	let offering = $state(false);
 	const viewer = useQuery(api.players.viewer, () => (auth.isAuthenticated ? {} : 'skip'));
 </script>
 
@@ -35,9 +37,10 @@
 			<h1 id="welcome-heading" class="sr-only">
 				{m.auth_welcome()}
 			</h1>
-			{#if auth.isLoading}
+			<!-- One branch keeps the same sign-in card mounted from email to install offer. -->
+			{#if auth.isLoading && !offering}
 				<p role="status">{m.auth_loading()}</p>
-			{:else if auth.isAuthenticated}
+			{:else if auth.isAuthenticated && !offering}
 				{#if viewer.error}
 					<p role="alert">{m.auth_identity_error()}</p>
 				{:else if viewer.data}
@@ -47,7 +50,7 @@
 					<p role="status">{m.auth_loading()}</p>
 				{/if}
 			{:else}
-				<SignIn />
+				<SignIn bind:offering />
 			{/if}
 		</section>
 	</main>

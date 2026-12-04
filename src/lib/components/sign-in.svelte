@@ -11,6 +11,15 @@
 	import * as InputOTP from '#lib/components/ui/input-otp/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { install } from '#lib/install.svelte.js';
+	import InstallGuide from './install-guide.svelte';
+
+	let {
+		offering = $bindable(false)
+	}: {
+		/** True from verification until the player leaves the install offer; keeps this card shown. */
+		offering?: boolean;
+	} = $props();
 
 	const auth = useAuth();
 	let email = $state('');
@@ -21,13 +30,35 @@
 	let codeInput = $state<HTMLInputElement | null>(null);
 	let emailInput = $state<HTMLInputElement | null>(null);
 	let notice = $state('');
+	let signedIn = $state(false);
+	let offerHeading = $state<HTMLHeadingElement | null>(null);
 	const codeLength = 6;
+	const step = $derived(signedIn ? 3 : sentTo === null ? 1 : 2);
+	const totalSteps = $derived(install.offered || offering ? 3 : 2);
 
 	// Each step slides in; reduced motion swaps steps instantly.
 	const stepIn = () => ({ y: 8, duration: prefersReducedMotion.current ? 0 : 200 });
 
 	$effect(() => {
-		if (sentTo !== null) codeInput?.focus();
+		if (step === 2) codeInput?.focus();
+	});
+
+	// Signing out from the app menu during the offer starts the card over.
+	let sessionSeen = false;
+	$effect(() => {
+		if (!signedIn) return;
+		if (auth.isAuthenticated) sessionSeen = true;
+		else if (sessionSeen) {
+			sessionSeen = false;
+			signedIn = false;
+			offering = false;
+			sentTo = null;
+		}
+	});
+
+	// The confirmation replaces the form that held focus.
+	$effect(() => {
+		offerHeading?.focus();
 	});
 
 	async function sendCode() {
@@ -55,6 +86,8 @@
 		pending = true;
 		error = null;
 		notice = '';
+		// Claim the card before the session lands, or the page swaps to Games underneath it.
+		offering = install.offered;
 		let outcome: 'signedIn' | 'rejected' | 'unreachable';
 		try {
 			outcome = (await auth.signIn('resend-otp', { email: sentTo, code })).signingIn
@@ -73,8 +106,11 @@
 		}
 		if (outcome === 'signedIn') {
 			code = '';
+			// Without an offer, the page swaps to Games once the session lands.
+			signedIn = offering;
 			return;
 		}
+		offering = false;
 		if (outcome === 'unreachable') {
 			// Keep the code so the player can retry once the connection is back.
 			error = m.auth_verify_error();
@@ -91,6 +127,11 @@
 	function replaceWithPastedCode(event: ClipboardEvent) {
 		const digits = event.clipboardData?.getData('text/plain').replace(/\D/g, '') ?? '';
 		if (digits.length === codeLength) codeInput?.select();
+	}
+
+	function continueToGames() {
+		install.dismiss();
+		offering = false;
 	}
 
 	async function changeEmail() {
@@ -115,13 +156,18 @@
 	</div>
 
 	<div class="overflow-hidden rounded-2xl border bg-card p-5 text-card-foreground shadow-sm sm:p-6">
-		{#key sentTo === null}
+		{#key step}
 			<div class="flex flex-col gap-5" in:fly={stepIn()}>
 				<div class="flex flex-col gap-1">
 					<p class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-						{m.auth_step({ step: sentTo === null ? 1 : 2, total: 2 })}
+						{m.auth_step({ step, total: totalSteps })}
 					</p>
-					{#if sentTo === null}
+					{#if step === 3}
+						<h3 bind:this={offerHeading} tabindex="-1" class="text-lg font-semibold outline-none">
+							{m.auth_signed_in()}
+						</h3>
+						<p class="text-sm text-muted-foreground">{m.install_offer_description()}</p>
+					{:else if sentTo === null}
 						<h3 class="text-lg font-semibold">{m.auth_email_title()}</h3>
 						<p class="text-sm text-muted-foreground">{m.auth_email_description()}</p>
 					{:else}
@@ -131,7 +177,12 @@
 					{/if}
 				</div>
 
-				{#if sentTo === null}
+				{#if step === 3}
+					<InstallGuide onanswer={continueToGames} />
+					<Button variant="outline" class="min-h-11" onclick={continueToGames}
+						>{m.install_skip()}</Button
+					>
+				{:else if sentTo === null}
 					<form
 						aria-busy={pending}
 						onsubmit={(event) => {

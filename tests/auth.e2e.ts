@@ -74,6 +74,20 @@ async function signInAs(page: Page, backend: Backend, email: string) {
 	await expect(codeField).toBeVisible();
 	await codeField.fill(backend.code);
 	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
+	// A browser's first sign-in ends on the install offer, which shares that heading; later
+	// sign-ins go straight on.
+	const offer = page.getByRole('button', { name: 'Continue to Games', exact: true });
+	if (await offer.isVisible()) await offer.click();
+	await expect(offer).toHaveCount(0);
+}
+
+// Holds back the browser's own install prompt so each test chooses the install route it sees.
+async function blockNativeInstallPrompt(page: Page) {
+	await page.addInitScript(() =>
+		window.addEventListener('beforeinstallprompt', (event) => {
+			if (event.isTrusted) event.stopImmediatePropagation();
+		})
+	);
 }
 
 // Hands the browser to another account at `url`, as a second player on the same device would.
@@ -249,6 +263,96 @@ test('delivery failure stays on the email form and Ukrainian fits a narrow phone
 	);
 	await expect(page.getByLabel('Електронна пошта')).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('a first sign-in offers installation once and the app menu keeps the guidance', async ({
+	page,
+	backend
+}, testInfo) => {
+	await blockNativeInstallPrompt(page);
+	// Without a native prompt, each platform gets its own manual route or a mobile suggestion.
+	const guidance =
+		{ 'iphone-auth': 'Add to Home Screen', 'pixel-auth': 'Install app or Add to Home screen' }[
+			testInfo.project.name
+		] ?? 'open Yard Bridge on your phone';
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/');
+	await expect(page.getByText('Step 1 of 3', { exact: true })).toBeVisible();
+	await page.getByLabel('Email address').fill('leo@example.com');
+	await page.getByLabel('Email address').press('Enter');
+	await expect(page.getByText('Step 2 of 3', { exact: true })).toBeVisible();
+	await page.getByLabel('Sign-in code').fill(backend.code);
+	await expect(page.getByText('Step 3 of 3', { exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
+	await expect(page.getByText(guidance)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'New game', exact: true })).toHaveCount(0);
+	await page.screenshot({ path: testInfo.outputPath('install-offer.png') });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+	await page.getByRole('button', { name: 'Continue to Games', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'New game', exact: true })).toBeVisible();
+
+	const account = await openAccount(page);
+	await expect(account.getByText(guidance)).toBeVisible();
+	await page.keyboard.press('Escape');
+	await signOut(page);
+	await expect(page.getByText('Step 1 of 2', { exact: true })).toBeVisible();
+	await page.getByLabel('Email address').fill('leo@example.com');
+	await page.getByLabel('Email address').press('Enter');
+	await expect(page.getByLabel('Sign-in code')).toBeVisible();
+	await page.getByLabel('Sign-in code').fill(backend.code);
+	await expect(page.getByRole('button', { name: 'New game', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Continue to Games', exact: true })).toHaveCount(0);
+});
+
+test('a declined native install prompt leads to Games and is not offered again in Ukrainian', async ({
+	page,
+	backend
+}) => {
+	await blockNativeInstallPrompt(page);
+	await page.setViewportSize({ width: 320, height: 640 });
+	await page.goto('/uk');
+	await page.getByLabel('Електронна пошта').fill('leo@example.com');
+	await page.getByLabel('Електронна пошта').press('Enter');
+	await expect(page.getByLabel('Код для входу')).toBeVisible();
+	// Stand in for the browser's install prompt, once the app is running; the player declines it.
+	await page.evaluate(() => {
+		const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+			prompt: async () => {
+				document.documentElement.dataset.installPrompted = 'true';
+			},
+			userChoice: Promise.resolve({ outcome: 'dismissed' })
+		});
+		window.dispatchEvent(event);
+	});
+	await page.getByLabel('Код для входу').fill(backend.code);
+	await expect(page.getByText('Крок 3 з 3', { exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Ви увійшли', exact: true })).toBeFocused();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+	await page.getByRole('button', { name: 'Встановити Yard Bridge', exact: true }).click();
+	await expect(page.locator('html')).toHaveAttribute('data-install-prompted', 'true');
+	await expect(page.getByRole('button', { name: 'Нова гра', exact: true })).toBeVisible();
+
+	await page.reload();
+	await expect(page.getByRole('button', { name: 'Нова гра', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Обліковий запис і налаштування', exact: true }).click();
+	await page.getByRole('button', { name: 'Вийти', exact: true }).click();
+	await expect(page.getByText('Крок 1 з 2', { exact: true })).toBeVisible();
+});
+
+test('the installed app signs in straight to Games without install offers', async ({
+	page,
+	backend
+}) => {
+	// iOS marks a Home Screen launch this way; other browsers report a standalone display mode.
+	await page.addInitScript(() =>
+		Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true })
+	);
+	await page.goto('/');
+	await expect(page.getByText('Step 1 of 2', { exact: true })).toBeVisible();
+	await signInAs(page, backend, 'leo@example.com');
+	await expect(page.getByRole('button', { name: 'New game', exact: true })).toBeVisible();
+	const account = await openAccount(page);
+	await expect(account.getByText('Install the app')).toHaveCount(0);
 });
 
 test('language and appearance apply immediately and survive a reload', async ({

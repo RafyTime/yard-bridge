@@ -24,7 +24,9 @@
 		type UsernameError
 	} from '../../convex/profiles';
 	import { cn } from '#lib/utils.js';
+	import { install } from '#lib/install.svelte.js';
 	import AvatarComposer from './avatar-composer.svelte';
+	import InstallGuide from './install-guide.svelte';
 	import PlayerAvatar from './player-avatar.svelte';
 
 	let {
@@ -239,6 +241,12 @@
 				{/each}
 			</ToggleGroup.Root>
 		</Field.FieldSet>
+		{#if !install.installed}
+			<Field.FieldSet>
+				<Field.FieldLegend class="text-sm">{m.install_title()}</Field.FieldLegend>
+				<InstallGuide />
+			</Field.FieldSet>
+		{/if}
 		{#if signedIn}
 			<Separator />
 			<div class="flex flex-col gap-2">
