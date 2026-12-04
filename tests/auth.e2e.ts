@@ -65,8 +65,14 @@ async function reviewRules(page: Page) {
 type Backend = Awaited<ReturnType<typeof authBackend>>;
 
 // Submits the email from its focused field: under CI load, Firefox has dropped a pointer click on
-// a just-mounted sign-in form. A complete code submits itself.
-async function signInAs(page: Page, backend: Backend, email: string) {
+// a just-mounted sign-in form. A complete code submits itself. A browser's first sign-in ends on
+// the install offer, which shares the signed-in heading; later sign-ins go straight on.
+async function signInAs(
+	page: Page,
+	backend: Backend,
+	email: string,
+	{ installOffer }: { installOffer: boolean }
+) {
 	const emailField = page.getByLabel('Email address');
 	await emailField.fill(email);
 	await emailField.press('Enter');
@@ -75,11 +81,9 @@ async function signInAs(page: Page, backend: Backend, email: string) {
 	await expect(codeField).toBeVisible();
 	await codeField.fill(backend.code);
 	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
-	// A browser's first sign-in ends on the install offer, which shares that heading; later
-	// sign-ins go straight on.
-	const offer = page.getByRole('button', { name: 'Continue to Games', exact: true });
-	if (await offer.isVisible()) await offer.click();
-	await expect(offer).toHaveCount(0);
+	const skip = page.getByRole('button', { name: 'Continue to Games', exact: true });
+	if (installOffer) await skip.click();
+	await expect(skip).toHaveCount(0);
 }
 
 // Holds back the browser's own install prompt so each test chooses the install route it sees.
@@ -95,7 +99,7 @@ async function blockNativeInstallPrompt(page: Page) {
 async function switchAccount(page: Page, backend: Backend, url: string, email: string) {
 	await signOut(page);
 	await page.goto(url);
-	await signInAs(page, backend, email);
+	await signInAs(page, backend, email, { installOffer: false });
 }
 
 // Opens the current Game's invitation sheet and returns its link.
@@ -273,9 +277,11 @@ test('a first sign-in offers installation once and the app menu keeps the guidan
 	await blockNativeInstallPrompt(page);
 	// Without a native prompt, each platform gets its own manual route or a mobile suggestion.
 	const guidance =
-		{ 'iphone-auth': 'Add to Home Screen', 'pixel-auth': 'Install app or Add to Home screen' }[
-			testInfo.project.name
-		] ?? 'open Yard Bridge on your phone';
+		{
+			chromium: 'choose Install',
+			'iphone-auth': 'Add to Home Screen',
+			'pixel-auth': 'Install app or Add to Home screen'
+		}[testInfo.project.name] ?? 'open Yard Bridge on your phone';
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/');
 	await expect(page.getByText('Step 1 of 3', { exact: true })).toBeVisible();
@@ -287,7 +293,6 @@ test('a first sign-in offers installation once and the app menu keeps the guidan
 	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
 	await expect(page.getByText(guidance)).toBeVisible();
 	await expect(page.getByRole('button', { name: 'New game', exact: true })).toHaveCount(0);
-	await page.screenshot({ path: testInfo.outputPath('install-offer.png') });
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	await page.getByRole('button', { name: 'Continue to Games', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'New game', exact: true })).toBeVisible();
@@ -350,7 +355,7 @@ test('the installed app signs in straight to Games without install offers', asyn
 	);
 	await page.goto('/');
 	await expect(page.getByText('Step 1 of 2', { exact: true })).toBeVisible();
-	await signInAs(page, backend, 'leo@example.com');
+	await signInAs(page, backend, 'leo@example.com', { installOffer: false });
 	await expect(page.getByRole('button', { name: 'New game', exact: true })).toBeVisible();
 	const account = await openAccount(page);
 	await expect(account.getByText('Install the app')).toHaveCount(0);
@@ -400,7 +405,7 @@ test('a player creates multiple games and reopens the same seat after reload', a
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/');
-	await signInAs(page, backend, 'leo@example.com');
+	await signInAs(page, backend, 'leo@example.com', { installOffer: true });
 	await page.getByRole('button', { name: 'New game', exact: true }).click();
 	await page.getByLabel('Game name').fill('Evening table');
 	await page.getByRole('button', { name: 'Create private game' }).click();
@@ -433,7 +438,7 @@ test('a player creates multiple games and reopens the same seat after reload', a
 
 test('a username reverted while its save is pending is still saved', async ({ page, backend }) => {
 	await page.goto('/');
-	await signInAs(page, backend, 'leo@example.com');
+	await signInAs(page, backend, 'leo@example.com', { installOffer: true });
 	await setUsername(page, 'Alpha');
 	const account = await openAccount(page);
 	const username = account.getByLabel('Username', { exact: true });
@@ -455,7 +460,7 @@ test('a username reverted while its save is pending is still saved', async ({ pa
 
 test('text typed while a username save is pending is kept and saved', async ({ page, backend }) => {
 	await page.goto('/');
-	await signInAs(page, backend, 'leo@example.com');
+	await signInAs(page, backend, 'leo@example.com', { installOffer: true });
 	const account = await openAccount(page);
 	const username = account.getByLabel('Username', { exact: true });
 	const resume = backend.pauseNextMutation('players:setUsername');
@@ -481,7 +486,7 @@ test('a player composes an avatar mid-Game and the lobby shows it live', async (
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/');
-	await signInAs(page, backend, 'leo@example.com');
+	await signInAs(page, backend, 'leo@example.com', { installOffer: true });
 	await page.getByRole('button', { name: 'New game', exact: true }).click();
 	await page.getByLabel('Game name').fill('Evening table');
 	await page.getByRole('button', { name: 'Create private game' }).click();
@@ -526,7 +531,7 @@ test('invitation waits for approval and an approved player returns without anoth
 	test.slow();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
+	await signInAs(page, backend, 'host@example.com', { installOffer: true });
 	await page.getByRole('button', { name: 'New game', exact: true }).click();
 	await page.getByLabel('Game name').fill('Private invitation table');
 	await page.getByRole('button', { name: 'Create private game' }).click();
@@ -638,7 +643,7 @@ test('Host reviews changed rules in a phone drawer and starts the Round', async 
 	test.slow();
 	await page.setViewportSize({ width: 360, height: 640 });
 	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
+	await signInAs(page, backend, 'host@example.com', { installOffer: true });
 	await page.getByRole('button', { name: 'New game', exact: true }).click();
 	await page.getByLabel('Game name').fill('Drawer table');
 	await page.getByRole('button', { name: 'Create private game' }).click();
@@ -709,7 +714,7 @@ test('Host edits advanced rules and copies a saved configuration into a later Ga
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
+	await signInAs(page, backend, 'host@example.com', { installOffer: true });
 	await page.getByRole('button', { name: 'New game', exact: true }).click();
 	await page.getByLabel('Game name').fill('Our rules');
 	await page.getByRole('button', { name: 'Create private game' }).click();
@@ -823,7 +828,7 @@ test('Rules drafts follow clean updates, require explicit conflict reload, and s
 	backend
 }) => {
 	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
+	await signInAs(page, backend, 'host@example.com', { installOffer: true });
 	await page.getByRole('button', { name: 'New game', exact: true }).click();
 	await page.getByLabel('Game name').fill('Shared table');
 	await page.getByRole('button', { name: 'Create private game' }).click();
@@ -896,7 +901,7 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 	test.slow();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
+	await signInAs(page, backend, 'host@example.com', { installOffer: true });
 	await page.getByRole('button', { name: 'New game', exact: true }).click();
 	await page.getByLabel('Game name').fill('Turn table');
 	await page.getByRole('button', { name: 'Create private game' }).click();
@@ -988,7 +993,7 @@ test('players arrange a same-rank group, cover a 6, and choose a Jack suit', asy
 	test.slow();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
+	await signInAs(page, backend, 'host@example.com', { installOffer: true });
 	await page.getByRole('button', { name: 'New game', exact: true }).click();
 	await page.getByLabel('Game name').fill('Wild table');
 	await page.getByRole('button', { name: 'Create private game' }).click();
@@ -1057,7 +1062,7 @@ test('a stacked 8 effect waits on its target, who accepts the draw and is skippe
 	test.slow();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
+	await signInAs(page, backend, 'host@example.com', { installOffer: true });
 	await page.getByRole('button', { name: 'New game', exact: true }).click();
 	await page.getByLabel('Game name').fill('Draw effect table');
 	await page.getByRole('button', { name: 'Create private game' }).click();
@@ -1118,7 +1123,7 @@ test('the Host is warned before removing a player, and the sole remaining player
 	test.slow();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
+	await signInAs(page, backend, 'host@example.com', { installOffer: true });
 	await page.getByRole('button', { name: 'New game', exact: true }).click();
 	await page.getByLabel('Game name').fill('Interrupted table');
 	await page.getByRole('button', { name: 'Create private game' }).click();
@@ -1156,7 +1161,7 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 	test.skip(test.info().project.name !== 'chromium', 'Updates are verified in desktop Chromium.');
 	test.slow();
 	await page.goto(deployment.url('/'));
-	await signInAs(page, backend, 'host@example.com');
+	await signInAs(page, backend, 'host@example.com', { installOffer: true });
 	await page.getByRole('button', { name: 'New game', exact: true }).click();
 	await page.getByLabel('Game name').fill('Update table');
 	await page.getByRole('button', { name: 'Create private game' }).click();

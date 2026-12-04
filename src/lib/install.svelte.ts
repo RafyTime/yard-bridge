@@ -1,16 +1,21 @@
 import { browser } from '$app/env';
 
 /** How this browser can install Yard Bridge, from most to least direct. */
-export type InstallRoute = 'native' | 'ios' | 'android' | 'unavailable';
+export type InstallRoute = 'native' | 'ios' | 'android' | 'desktop' | 'mac' | 'unavailable';
 
 const dismissedKey = 'yard-bridge:install-offer-dismissed';
 
 function manualRoute(): Exclude<InstallRoute, 'native'> {
 	const agent = navigator.userAgent;
+	const mac = /Macintosh/.test(agent);
 	// iPadOS reports a Mac user agent; touch support tells them apart.
-	if (/iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1))
-		return 'ios';
-	return /Android/.test(agent) ? 'android' : 'unavailable';
+	if (/iPhone|iPad|iPod/.test(agent) || (mac && navigator.maxTouchPoints > 1)) return 'ios';
+	if (/Android/.test(agent)) return 'android';
+	// Desktop Chrome and Edge install from the address bar or menu even after their prompt passed.
+	if (/Chrome\/|Edg\//.test(agent)) return 'desktop';
+	// Safari 17 on macOS adds web apps to the Dock; only Safari reports a Version token.
+	if (mac && /Version\/[\d.]+ Safari\//.test(agent)) return 'mac';
+	return 'unavailable';
 }
 
 function readDismissed() {
@@ -64,7 +69,6 @@ class Install {
 		await event.prompt();
 		const { outcome } = await event.userChoice;
 		if (outcome === 'dismissed') this.dismiss();
-		return outcome;
 	}
 }
 

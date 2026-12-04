@@ -37,6 +37,10 @@
 		</ol>
 	{:else if install.route === 'android'}
 		<p>{m.install_android()}</p>
+	{:else if install.route === 'desktop'}
+		<p>{m.install_desktop()}</p>
+	{:else if install.route === 'mac'}
+		<p>{m.install_mac()}</p>
 	{:else}
 		<p class="text-muted-foreground">{m.install_unavailable()}</p>
 	{/if}
