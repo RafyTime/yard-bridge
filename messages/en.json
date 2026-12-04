@@ -248,6 +248,8 @@
 	"invite_copied": "Invitation link copied.",
 	"invite_copy_error": "Select the link and copy it manually.",
 	"invite_share": "Share invitation",
+	"invite_share_title": "Yard Bridge invitation",
+	"invite_share_text": "{host} invited you to play Yard Bridge: {game}",
 	"invite_share_error": "Could not open sharing. Copy the link instead.",
 	"rules_help_scoreCutoff": "Reaching this total exactly resets your score to zero. Crossing it triggers the loss rule.",
 	"rules_help_handSize": "Deal 2 to 9 cards per player. The first starter places their last dealt card face up.",

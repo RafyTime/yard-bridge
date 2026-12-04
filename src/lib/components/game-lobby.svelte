@@ -9,7 +9,7 @@
 	import GameRules from './game-rules.svelte';
 	let { game }: { game: FunctionReturnType<typeof api.games.view> } = $props();
 	let panel = $state<'players' | 'rules'>('players');
-	const gameId = $derived(game.id);
+	const host = $derived(game.seats.find((seat) => seat.isHost));
 </script>
 
 {#snippet players()}
@@ -53,7 +53,11 @@
 					</div>
 				</li>{/each}
 		</ul>
-		{#if game.isHost}<Invitations {gameId} />{/if}
+		{#if game.isHost && host}
+			<Invitations
+				hostGame={{ gameId: game.id, gameName: game.name, hostUsername: host.username }}
+			/>
+		{/if}
 		<p class="text-xs text-muted-foreground">{m.games_saved()}</p>
 	</section>
 {/snippet}
