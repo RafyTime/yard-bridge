@@ -413,6 +413,57 @@ test('a player composes an avatar mid-Game and the lobby shows it live', async (
 	await expect(seatAvatar).not.toHaveAttribute('src', chosen!);
 });
 
+test('host shares an invitation message and can copy the link without Web Share', async ({
+	page,
+	backend
+}) => {
+	await page.addInitScript(() => {
+		Object.defineProperty(navigator, 'share', {
+			configurable: true,
+			value: async (data: ShareData) => {
+				document.documentElement.dataset.sharedInvitation = JSON.stringify(data);
+			}
+		});
+		Object.defineProperty(navigator, 'clipboard', {
+			value: {
+				writeText: async (url: string) => {
+					document.documentElement.dataset.copiedInvitation = url;
+				}
+			}
+		});
+	});
+	await page.goto('/');
+	await signInAs(page, backend, 'host@example.com');
+	await setUsername(page, 'Lucky Otter');
+	await page.getByRole('button', { name: 'New game', exact: true }).click();
+	await page.getByLabel('Game name').fill('Evening table');
+	await page.getByRole('button', { name: 'Create private game' }).click();
+	const getInvitation = page.getByRole('button', { name: 'Get invitation link' });
+	const share = page.getByRole('button', { name: 'Share invitation', exact: true });
+	const copy = page.getByRole('button', { name: 'Copy invitation link' });
+	await getInvitation.click();
+	const url = await page.getByLabel('Invitation link', { exact: true }).inputValue();
+	await share.click();
+	await expect
+		.poll(() =>
+			page.evaluate((): unknown =>
+				JSON.parse(document.documentElement.dataset.sharedInvitation ?? 'null')
+			)
+		)
+		.toEqual({
+			title: 'Yard Bridge invitation',
+			text: 'Lucky Otter invited you to play Yard Bridge: Evening table',
+			url
+		});
+	await page.getByRole('button', { name: 'Done', exact: true }).click();
+	await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined }));
+	await getInvitation.click();
+	const copyUrl = await page.getByLabel('Invitation link', { exact: true }).inputValue();
+	await expect(share).toHaveCount(0);
+	await copy.click();
+	await expect(page.locator('html')).toHaveAttribute('data-copied-invitation', copyUrl);
+});
+
 test('invitation waits for approval and an approved player returns without another request', async ({
 	page,
 	backend

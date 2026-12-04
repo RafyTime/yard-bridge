@@ -18,8 +18,13 @@
 		}
 	}
 	async function share() {
+		if (!hostGame) return;
 		try {
-			await navigator.share({ url: link });
+			await navigator.share({
+				title: m.invite_share_title(),
+				text: m.invite_share_text({ host: hostGame.hostUsername, game: hostGame.gameName }),
+				url: link
+			});
 		} catch (error) {
 			if (!(error instanceof DOMException && error.name === 'AbortError'))
 				feedback = m.invite_share_error();
@@ -33,8 +38,14 @@
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	let { gameId = null, token = null }: { gameId?: Id<'games'> | null; token?: string | null } =
-		$props();
+	let {
+		hostGame,
+		token = null
+	}: {
+		hostGame?: { gameId: Id<'games'>; gameName: string; hostUsername: string };
+		token?: string | null;
+	} = $props();
+	const gameId = $derived(hostGame?.gameId);
 	const client = useConvexClient();
 	const invitation = useQuery(api.games.invitation, () => (token ? { token } : 'skip'));
 	const requests = useQuery(api.games.requests, () => (gameId ? { gameId } : 'skip'));
