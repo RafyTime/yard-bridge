@@ -4,6 +4,8 @@
 	import Games from '#lib/components/games.svelte';
 	import AppBar from '#lib/components/app-bar.svelte';
 	import SignIn from '#lib/components/sign-in.svelte';
+	import UpdateAction from '#lib/components/update-action.svelte';
+	import { updates } from '#lib/updates.svelte.js';
 	import { useAuth } from '@mmailaender/convex-auth-svelte/svelte';
 	import { useQuery } from 'convex-svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -28,6 +30,12 @@
 				viewer={auth.isAuthenticated ? (viewer.data ?? null) : null}
 			/>
 		</div>
+		<!-- A quiet notice away from live play; the app menu always offers the update. -->
+		{#if updates.ready && !updates.playing}
+			<aside class="w-full max-w-lg rounded-xl border p-4" aria-label={m.update_title()}>
+				<UpdateAction />
+			</aside>
+		{/if}
 		<section
 			class="flex w-full max-w-lg flex-col gap-6"
 			class:pb-52={auth.isAuthenticated && page.url.searchParams.has('game')}

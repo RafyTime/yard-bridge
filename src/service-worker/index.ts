@@ -3,20 +3,45 @@ import { version } from '$app/env';
 import { immutable, assets, prerendered } from '$app/manifest';
 import { resolve } from '$app/paths';
 import type { Path } from '$app/types';
+import { skipWaitingMessage } from '../lib/skip-waiting';
 
 const cachePrefix = 'yard-bridge-shell-';
 const cacheName = `${cachePrefix}${version}`;
 const shellPaths = new Set<string>(
 	[...immutable, ...assets, ...prerendered].map(({ path }) => resolve(path as Path))
 );
+declare global {
+	interface ExtendableEvent {
+		/** Static routing, on install events only; TypeScript's lib doesn't describe it yet. */
+		addRoutes?(rule: { condition: { urlPattern: string }; source: 'cache' }): Promise<void>;
+	}
+}
 
+// The build's hashed files live next to the worker script.
+const immutablePattern = new URL('_app/immutable/*', worker.location.href).pathname;
+
+// A new build installs alongside the old one and waits: open pages keep the build they loaded
+// until a player applies the update, which every tab then adopts on its next controller change.
 worker.addEventListener('install', (event) => {
 	event.waitUntil(
-		(async () => {
-			const cache = await caches.open(cacheName);
-			await cache.addAll([...shellPaths]);
-		})()
+		Promise.all([
+			(async () => {
+				const cache = await caches.open(cacheName);
+				await cache.addAll([...shellPaths]);
+			})(),
+			// Hashed build files never change, so any cached copy serves them without starting the
+			// worker. Chromium otherwise fetches the page's modulepreloads outside the worker and warns
+			// of a "cross-world service worker resource mismatch" on every controlled load.
+			event
+				.addRoutes?.({ condition: { urlPattern: immutablePattern }, source: 'cache' })
+				// The fetch handler below still serves these files where routing isn't supported.
+				.catch((error: unknown) => console.warn('Service worker routes were not added', error))
+		])
 	);
+});
+
+worker.addEventListener('message', (event) => {
+	if (event.data === skipWaitingMessage) void worker.skipWaiting();
 });
 
 worker.addEventListener('activate', (event) => {

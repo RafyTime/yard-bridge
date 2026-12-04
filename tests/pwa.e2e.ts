@@ -1,20 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { nextBuildPage, serviceWorkerControls, test as updateTest } from './fixtures/next-build';
 
 test('installs an app shell that reloads offline in every configured language', async ({
 	page,
 	context
 }) => {
 	await page.goto('/');
-	await page.evaluate(async () => {
-		await navigator.serviceWorker.ready;
-		if (!navigator.serviceWorker.controller) {
-			await new Promise<void>((resolve) => {
-				navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {
-					once: true
-				});
-			});
-		}
-	});
+	await serviceWorkerControls(page);
 
 	const manifest = await page.evaluate(async () => {
 		const href = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!.href;
@@ -85,3 +77,47 @@ test('installs an app shell that reloads offline in every configured language', 
 	});
 	expect(cachedPaths).not.toContain('/api/pwa-test');
 });
+
+updateTest(
+	'a new build waits for one tap, then every open tab adopts it on its own page',
+	async ({ page, context, deployment }) => {
+		await page.goto(deployment.url('/'));
+		await serviceWorkerControls(page);
+		const other = await context.newPage();
+		await other.goto(deployment.url('/uk'));
+		await serviceWorkerControls(other);
+		deployment.release();
+
+		// A manual check from the app menu finds the new build; it waits for the player's consent.
+		await page.getByRole('button', { name: 'Account and settings', exact: true }).click();
+		const account = page.getByRole('dialog', { name: 'Account and settings', exact: true });
+		await account.getByRole('button', { name: 'Check for updates', exact: true }).click();
+		await expect(
+			account.getByRole('button', { name: 'Reload to update', exact: true })
+		).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(account).toHaveCount(0);
+		// Away from live play, a quiet notice offers the same action in every open tab.
+		const reload = page.getByRole('button', { name: 'Reload to update', exact: true });
+		const otherReload = other.getByRole('button', { name: 'Оновити застосунок', exact: true });
+		await expect(reload).toBeVisible();
+		await expect(otherReload).toBeVisible();
+		await expect(nextBuildPage(page)).toHaveCount(0);
+		await expect(nextBuildPage(other)).toHaveCount(0);
+
+		await reload.click();
+		await expect(nextBuildPage(page)).toHaveCount(1);
+		await expect(nextBuildPage(other)).toHaveCount(1);
+		expect(new URL(page.url()).pathname).toBe('/');
+		expect(new URL(other.url()).pathname).toBe('/uk');
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		await expect(reload).toHaveCount(0);
+		await expect(otherReload).toHaveCount(0);
+
+		// The adopted build keeps a working offline shell.
+		await context.setOffline(true);
+		await page.reload();
+		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+		await expect(nextBuildPage(page)).toHaveCount(1);
+	}
+);

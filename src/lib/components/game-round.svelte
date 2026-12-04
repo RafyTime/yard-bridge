@@ -8,6 +8,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { updates } from '#lib/updates.svelte.js';
 	let { game }: { game: FunctionReturnType<typeof api.games.view> } = $props();
 	const client = useConvexClient();
 	const gameId = $derived(game.id);
@@ -112,6 +113,14 @@
 			moving = false;
 		}
 	}
+	// A Round in play here, or a command awaiting its outcome, keeps every tab on this build.
+	const live = $derived(game.status === 'active' && !!round.data && round.data.result === null);
+	$effect(() => {
+		if (live) return updates.hold('round');
+	});
+	$effect(() => {
+		if (moving || intervening) return updates.hold('move');
+	});
 	// Host interventions and abandonment votes ask for confirmation first, keyed by action.
 	type ConfirmKey = 'stop' | 'abandon' | `remove:${string}`;
 	// A prompt belongs to the Round it was opened on, so a newly dealt Round closes it.

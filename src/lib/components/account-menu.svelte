@@ -25,9 +25,11 @@
 	} from '../../convex/profiles';
 	import { cn } from '#lib/utils.js';
 	import { install } from '#lib/install.svelte.js';
+	import { updates } from '#lib/updates.svelte.js';
 	import AvatarComposer from './avatar-composer.svelte';
 	import InstallGuide from './install-guide.svelte';
 	import PlayerAvatar from './player-avatar.svelte';
+	import UpdateAction from './update-action.svelte';
 
 	let {
 		signedIn,
@@ -240,6 +242,24 @@
 					>
 				{/each}
 			</ToggleGroup.Root>
+		</Field.FieldSet>
+		<Field.FieldSet>
+			<Field.FieldLegend class="text-sm">{m.update_title()}</Field.FieldLegend>
+			{#if updates.ready}<UpdateAction />
+			{:else}
+				<Button
+					variant="outline"
+					class="min-h-11"
+					onclick={() => updates.checkNow()}
+					disabled={updates.check === 'checking'}
+					>{updates.check === 'checking' ? m.update_checking() : m.update_check()}</Button
+				>
+				{#if updates.check === 'current'}<p role="status">{m.update_current()}</p>
+				{:else if updates.check === 'downloading'}<p role="status">{m.update_downloading()}</p>
+				{:else if updates.check === 'failed'}<p role="alert" class="text-destructive">
+						{m.update_failed()}
+					</p>{/if}
+			{/if}
 		</Field.FieldSet>
 		{#if !install.installed}
 			<Field.FieldSet>

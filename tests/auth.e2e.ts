@@ -1,5 +1,6 @@
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { authBackend } from './fixtures/auth-backend';
+import { nextBuildPage, test as base } from './fixtures/next-build';
 import {
 	card,
 	cards,
@@ -1144,4 +1145,71 @@ test('the Host is warned before removing a player, and the sole remaining player
 		page.getByText('Seat 2 · removed in round 1, unranked', { exact: true })
 	).toBeVisible();
 	await expect(page.getByText('This round was stopped, so it scores no points.')).toBeVisible();
+});
+
+test('an update waits while any tab has a live Round or an unresolved move', async ({
+	page,
+	context,
+	backend,
+	deployment
+}) => {
+	test.skip(test.info().project.name !== 'chromium', 'Updates are verified in desktop Chromium.');
+	test.slow();
+	await page.goto(deployment.url('/'));
+	await signInAs(page, backend, 'host@example.com');
+	await page.getByRole('button', { name: 'New game', exact: true }).click();
+	await page.getByLabel('Game name').fill('Update table');
+	await page.getByRole('button', { name: 'Create private game' }).click();
+	const invitation = await invitationLink(page);
+	const gameURL = page.url();
+	await switchAccount(page, backend, invitation, 'guest@example.com');
+	await page.getByRole('button', { name: 'Request a seat', exact: true }).click();
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await page.getByRole('button', { name: 'Approve', exact: true }).click();
+	await reviewRules(page);
+	await switchAccount(page, backend, invitation, 'guest@example.com');
+	await reviewRules(page);
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	// The guest opens with no match for the 9♥ and draws the 10♥.
+	const deck = dealDeck([cards('Ks Kd Qs 9c'), cards('Qc Ac 7d 8s Qd')], card('9h'), cards('10h'));
+	backend.scriptNextRound([...shuffleValues(orderedDeck, deck), choice(0, 2)]);
+	await page.getByRole('button', { name: 'Review and start', exact: true }).click();
+	await page.getByRole('button', { name: 'Start first round', exact: true }).click();
+	await switchAccount(page, backend, gameURL, 'guest@example.com');
+	await expect(page.getByRole('status').filter({ hasText: 'Your turn.' })).toBeVisible();
+
+	deployment.release();
+	// A tab launched now finds the new build; the Round table keeps its notice out of the way.
+	const other = await context.newPage();
+	await other.goto(deployment.url('/'));
+	const reload = other.getByRole('button', { name: 'Reload to update', exact: true });
+	await expect(reload).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Reload to update', exact: true })).toHaveCount(0);
+
+	const resume = backend.pauseNextMutation('rounds:draw');
+	await page.getByRole('button', { name: 'Draw', exact: true }).click();
+	await reload.click();
+	await expect(other.getByRole('alert')).toHaveText(
+		'A move is still waiting for confirmation. Try again once it goes through.'
+	);
+	resume();
+	await expect(
+		page.getByRole('status').filter({ hasText: 'You drew the 10 of hearts. Play it now.' })
+	).toBeVisible();
+	await reload.click();
+	await expect(other.getByRole('alert')).toHaveText(
+		'A round is in play in an open Yard Bridge tab. Try again once it ends or that tab leaves the table.'
+	);
+	await expect(nextBuildPage(page)).toHaveCount(0);
+	await expect(nextBuildPage(other)).toHaveCount(0);
+
+	// Once the table is closed, a fresh tap applies the update to both tabs where they are.
+	await page.getByRole('link', { name: 'Your games', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Update table' })).toHaveCount(0);
+	const gamesURL = page.url();
+	await reload.click();
+	await expect(nextBuildPage(other)).toHaveCount(1);
+	await expect(nextBuildPage(page)).toHaveCount(1);
+	expect(page.url()).toBe(gamesURL);
+	await expect(page.getByRole('link', { name: /Update table/ })).toBeVisible();
 });
