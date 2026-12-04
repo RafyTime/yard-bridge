@@ -113,13 +113,16 @@
 			moving = false;
 		}
 	}
-	// A Round in play here, or a command awaiting its outcome, keeps every tab on this build.
-	const live = $derived(game.status === 'active' && !!round.data && round.data.result === null);
+	// A Round in play here, or a command awaiting its outcome, keeps every tab on this build. An
+	// active Game's Round counts as in play while it loads, so opening the table leaves no gap.
+	const live = $derived(
+		game.status === 'active' && (round.data === undefined || round.data.result === null)
+	);
 	$effect(() => {
-		if (live) return updates.hold('round');
+		if (live) return updates.hold('live-round');
 	});
 	$effect(() => {
-		if (moving || intervening) return updates.hold('move');
+		if (moving || intervening) return updates.hold('unresolved-move');
 	});
 	// Host interventions and abandonment votes ask for confirmation first, keyed by action.
 	type ConfirmKey = 'stop' | 'abandon' | `remove:${string}`;

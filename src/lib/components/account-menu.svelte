@@ -251,12 +251,14 @@
 					variant="outline"
 					class="min-h-11"
 					onclick={() => updates.checkNow()}
-					disabled={updates.check === 'checking'}
-					>{updates.check === 'checking' ? m.update_checking() : m.update_check()}</Button
+					disabled={updates.checkResult === 'checking'}
+					>{updates.checkResult === 'checking' ? m.update_checking() : m.update_check()}</Button
 				>
-				{#if updates.check === 'current'}<p role="status">{m.update_current()}</p>
-				{:else if updates.check === 'downloading'}<p role="status">{m.update_downloading()}</p>
-				{:else if updates.check === 'failed'}<p role="alert" class="text-destructive">
+				{#if updates.checkResult === 'current'}<p role="status">{m.update_current()}</p>
+				{:else if updates.checkResult === 'downloading'}<p role="status">
+						{m.update_downloading()}
+					</p>
+				{:else if updates.checkResult === 'failed'}<p role="alert" class="text-destructive">
 						{m.update_failed()}
 					</p>{/if}
 			{/if}

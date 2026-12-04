@@ -3,30 +3,39 @@ import { browser } from '$app/env';
 import { skipWaitingMessage } from './skip-waiting';
 
 /** Play that an update must not interrupt, from most to least specific. */
-const blockers = ['move', 'round'] as const;
+const blockers = ['unresolved-move', 'live-round'] as const;
 export type UpdateBlocker = (typeof blockers)[number];
+/** Why the latest attempt to apply the update did not go ahead. */
+export type ApplyIssue = UpdateBlocker | 'failed';
 
 // Tabs hold a shared Web Lock per blocker while it applies, so any tab can see every tab's play
 // and a closed tab releases its locks on its own.
-const lockNames = {
-	move: 'yard-bridge:unresolved-move',
-	round: 'yard-bridge:live-round'
-} satisfies Record<UpdateBlocker, string>;
+const lockName = (blocker: UpdateBlocker) => `yard-bridge:${blocker}`;
+
+// Browsers without Web Locks (Safari before 15.4) can't see other tabs' play. Blocking then fails
+// safe per tab: a tab only applies the update when its own play allows, and every tab defers its
+// reload until its own play ends.
+const locks: LockManager | undefined = browser ? navigator.locks : undefined;
+
+// A takeover normally lands within a second; past this the apply attempt counts as failed.
+const takeoverTimeout = 10_000;
 
 type CheckResult = 'checking' | 'current' | 'downloading' | 'failed';
 
 class Updates {
 	#registration: Promise<ServiceWorkerRegistration> | undefined;
-	#holds = $state(0);
+	/** Blockers this tab holds, one entry per hold. */
+	#holds = $state<UpdateBlocker[]>([]);
+	#reloadPending = false;
 	/** A newer build has installed and waits for a player to apply it. */
 	ready = $state(false);
 	/** The outcome of the latest manual check, until a build is ready. */
-	check = $state<CheckResult | null>(null);
-	/** Why the latest attempt to apply the update waited; a fresh attempt checks again. */
-	blocker = $state<UpdateBlocker | null>(null);
+	checkResult = $state<CheckResult | null>(null);
+	/** Why the latest attempt to apply the update did not go ahead; a fresh attempt retries. */
+	applyIssue = $state<ApplyIssue | null>(null);
 	applying = $state(false);
 	/** This tab shows live play, so update notices stay out of the way. */
-	readonly playing = $derived(this.#holds > 0);
+	readonly playing = $derived(this.#holds.length > 0);
 
 	constructor() {
 		if (!browser || !('serviceWorker' in navigator)) return;
@@ -34,8 +43,12 @@ class Updates {
 		// A first visit gains a controller without a new build; only a takeover is an update.
 		let controlled = serviceWorker.controller !== null;
 		serviceWorker.addEventListener('controllerchange', () => {
-			// Whichever tab applied it, this tab adopts the new build on its current page.
-			if (controlled) location.reload();
+			// Whichever tab applied it, this tab adopts the new build on its current page, but not
+			// in the middle of play that started after the apply checked: it reloads once that ends.
+			if (controlled) {
+				this.#reloadPending = true;
+				this.#reloadWhenFree();
+			}
 			controlled = true;
 		});
 		this.#registration = serviceWorker.ready.then((registration) => {
@@ -49,12 +62,17 @@ class Updates {
 		});
 	}
 
+	#reloadWhenFree() {
+		if (this.#reloadPending && untrack(() => this.#holds.length) === 0) location.reload();
+	}
+
 	#watch(registration: ServiceWorkerRegistration) {
 		const track = (worker: ServiceWorker | null) => {
 			if (!worker) return;
 			const settle = () => {
 				if (worker.state === 'installed' && navigator.serviceWorker.controller) this.ready = true;
-				if (worker.state === 'redundant' && this.check === 'downloading') this.check = 'failed';
+				if (worker.state === 'redundant' && this.checkResult === 'downloading')
+					this.checkResult = 'failed';
 			};
 			settle();
 			worker.addEventListener('statechange', settle);
@@ -73,28 +91,59 @@ class Updates {
 
 	/** Checks for a new build at the player's request. */
 	async checkNow() {
-		this.check = 'checking';
+		this.checkResult = 'checking';
 		try {
-			this.check = await this.#update();
+			this.checkResult = await this.#update();
 		} catch (error) {
 			console.error('Update check failed', error);
-			this.check = 'failed';
+			this.checkResult = 'failed';
 		}
 	}
 
-	/** Applies the waiting build unless live play in any tab blocks it; then every tab reloads. */
+	/** The most specific play in any tab, or this tab alone without Web Locks, that blocks it. */
+	async #blocker() {
+		const { held = [], pending = [] } = (await locks?.query()) ?? {};
+		const names = [
+			...untrack(() => this.#holds).map(lockName),
+			...[...held, ...pending].map((lock) => lock.name)
+		];
+		return blockers.find((blocker) => names.includes(lockName(blocker))) ?? null;
+	}
+
+	/** Applies the waiting build unless live play blocks it; then every tab reloads. */
 	async apply() {
-		const waiting = (await this.#registration)?.waiting;
-		if (!waiting) {
-			this.ready = false;
+		this.applying = true;
+		this.applyIssue = null;
+		let waiting: ServiceWorker | null | undefined;
+		try {
+			waiting = (await this.#registration)?.waiting;
+			if (waiting) this.applyIssue = await this.#blocker();
+		} catch (error) {
+			console.error('Update could not be applied', error);
+			this.applyIssue = 'failed';
+		}
+		if (!waiting || this.applyIssue) {
+			if (!waiting) this.ready = false;
+			this.applying = false;
 			return;
 		}
-		const { held = [], pending = [] } = await navigator.locks.query();
-		const names = new Set([...held, ...pending].map((lock) => lock.name));
-		this.blocker = blockers.find((blocker) => names.has(lockNames[blocker])) ?? null;
-		if (this.blocker) return;
-		this.applying = true;
-		waiting.postMessage(skipWaitingMessage);
+		// Taking over fires the controller change that reloads every tab; a worker that goes
+		// redundant or stays waiting ends the attempt visibly instead.
+		const worker = waiting;
+		const fail = () => {
+			clearTimeout(timeout);
+			worker.removeEventListener('statechange', onState);
+			if (worker.state === 'activating' || worker.state === 'activated') return;
+			console.error('Update did not take over', worker.state);
+			this.applyIssue = 'failed';
+			this.applying = false;
+		};
+		const onState = () => {
+			if (worker.state === 'redundant') fail();
+		};
+		const timeout = setTimeout(fail, takeoverTimeout);
+		worker.addEventListener('statechange', onState);
+		worker.postMessage(skipWaitingMessage);
 	}
 
 	/**
@@ -104,12 +153,15 @@ class Updates {
 		if (!browser) return () => {};
 		let release = () => {};
 		const released = new Promise<void>((resolve) => (release = resolve));
-		void navigator.locks.request(lockNames[blocker], { mode: 'shared' }, () => released);
-		// Effects call this, so the count must not become one of their dependencies.
-		untrack(() => this.#holds++);
+		void locks
+			?.request(lockName(blocker), { mode: 'shared' }, () => released)
+			.catch((error: unknown) => console.warn('Update blocker lock failed', error));
+		// Effects call this, so the holds must not become one of their dependencies.
+		untrack(() => this.#holds.push(blocker));
 		return () => {
-			untrack(() => this.#holds--);
+			untrack(() => this.#holds.splice(this.#holds.indexOf(blocker), 1));
 			release();
+			this.#reloadWhenFree();
 		};
 	}
 }

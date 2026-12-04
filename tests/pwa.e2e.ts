@@ -121,3 +121,47 @@ updateTest(
 		await expect(nextBuildPage(page)).toHaveCount(1);
 	}
 );
+
+updateTest(
+	'an update that cannot go ahead says so and a fresh tap applies it',
+	async ({ page, deployment }) => {
+		await page.goto(deployment.url('/'));
+		await serviceWorkerControls(page);
+		deployment.release();
+		await page.reload();
+		const reload = page.getByRole('button', { name: 'Reload to update', exact: true });
+		const failure = page
+			.getByRole('alert')
+			.filter({ hasText: "Couldn't apply the update. Try again." });
+
+		// The browser can't report play in other tabs.
+		await page.evaluate(() => {
+			navigator.locks.query = () => Promise.reject(new Error('Lock state unavailable'));
+		});
+		await reload.click();
+		await expect(failure).toBeVisible();
+		await expect(reload).toBeEnabled();
+
+		// The new build never takes over.
+		await page.evaluate(async () => {
+			Reflect.deleteProperty(navigator.locks, 'query');
+			const waiting = (await navigator.serviceWorker.getRegistration())?.waiting;
+			if (!waiting) throw new Error('No build is waiting.');
+			waiting.postMessage = () => {};
+		});
+		await reload.click();
+		await expect(failure).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Please wait…', exact: true })).toBeDisabled();
+		await expect(failure).toBeVisible({ timeout: 20_000 });
+		await expect(reload).toBeEnabled();
+		await expect(nextBuildPage(page)).toHaveCount(0);
+
+		// Without Web Locks, a tab sees only its own play, and none blocks the update here.
+		await page.addInitScript(() =>
+			Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined })
+		);
+		await page.reload();
+		await reload.click();
+		await expect(nextBuildPage(page)).toHaveCount(1);
+	}
+);

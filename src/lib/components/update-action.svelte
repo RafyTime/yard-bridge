@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { updates, type UpdateBlocker } from '#lib/updates.svelte.js';
+	import { updates, type ApplyIssue } from '#lib/updates.svelte.js';
 
-	const blockerMessages = {
-		move: m.update_blocked_move,
-		round: m.update_blocked_round
-	} satisfies Record<UpdateBlocker, () => string>;
+	const issueMessages = {
+		'unresolved-move': m.update_blocked_move,
+		'live-round': m.update_blocked_round,
+		failed: m.update_apply_failed
+	} satisfies Record<ApplyIssue, () => string>;
 </script>
 
 <!-- Shown once a new build waits; a blocked tap explains why, and only a fresh tap retries. -->
@@ -15,7 +16,7 @@
 	<Button class="min-h-11" onclick={() => updates.apply()} disabled={updates.applying}
 		>{updates.applying ? m.auth_working() : m.update_reload()}</Button
 	>
-	{#if updates.blocker}<p role="alert" class="text-destructive">
-			{blockerMessages[updates.blocker]()}
+	{#if updates.applyIssue}<p role="alert" class="text-destructive">
+			{issueMessages[updates.applyIssue]()}
 		</p>{/if}
 </div>
