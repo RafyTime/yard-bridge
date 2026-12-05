@@ -1242,6 +1242,10 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 
 	// Once the table is closed and the move resolved, a fresh tap updates both tabs where they are.
 	const gamesURL = page.url();
+	// The lock manager frees the released hold asynchronously, after the notice reappears.
+	await expect
+		.poll(() => other.evaluate(async () => (await navigator.locks.query()).held?.length ?? 0))
+		.toBe(0);
 	await reload.click();
 	await expect(nextBuildHtml(other)).toHaveCount(1);
 	await expect(nextBuildHtml(page)).toHaveCount(1);
