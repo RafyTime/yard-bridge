@@ -96,7 +96,7 @@ export type Phase =
 			votes: string[];
 	  }
 	| { kind: 'over'; ending: 'abandoned' | 'forfeit' };
-export type Panel = 'feed' | 'rules' | 'host' | 'players' | null;
+export type Panel = 'feed' | 'rules' | 'host' | 'players' | 'breakdown' | null;
 
 const roster: Player[] = [
 	{
