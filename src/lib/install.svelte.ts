@@ -45,6 +45,10 @@ class Install {
 			event.preventDefault();
 			this.#prompt = event;
 		});
+		// A dismissal in another open tab holds here too.
+		addEventListener('storage', (event) => {
+			if (event.key === dismissedKey && event.newValue !== null) this.dismissed = true;
+		});
 		addEventListener('appinstalled', () => {
 			this.installed = true;
 			this.#prompt = null;

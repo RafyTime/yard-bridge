@@ -40,10 +40,12 @@
 		pending = true;
 		error = false;
 		try {
-			await client.mutation(api.rounds.start, {
-				gameId: game.id,
-				expectedGameVersion: game.version
-			});
+			await updates.holdDuring('unresolved-move', () =>
+				client.mutation(api.rounds.start, {
+					gameId: game.id,
+					expectedGameVersion: game.version
+				})
+			);
 		} catch {
 			error = true;
 		} finally {
@@ -82,29 +84,31 @@
 		moveError = false;
 		const turn = { roundId: table.id, expectedVersion: table.version };
 		try {
-			switch (command.kind) {
-				case 'play':
-					await client.mutation(api.rounds.play, { ...turn, cards: chosen, suit: command.suit });
-					break;
-				case 'chooseSuit':
-					await client.mutation(api.rounds.chooseSuit, { ...turn, suit: command.suit });
-					break;
-				case 'accept':
-					await client.mutation(api.rounds.accept, turn);
-					break;
-				case 'draw':
-					await client.mutation(api.rounds.draw, turn);
-					break;
-				case 'cancel':
-					await client.mutation(api.rounds.cancel, { ...turn, card: command.card });
-					break;
-				case 'vote':
-					await client.mutation(api.rounds.vote, { ...turn, continue: command.continue });
-					break;
-				case 'next':
-					await client.mutation(api.rounds.next, turn);
-					break;
-			}
+			await updates.holdDuring('unresolved-move', async () => {
+				switch (command.kind) {
+					case 'play':
+						await client.mutation(api.rounds.play, { ...turn, cards: chosen, suit: command.suit });
+						break;
+					case 'chooseSuit':
+						await client.mutation(api.rounds.chooseSuit, { ...turn, suit: command.suit });
+						break;
+					case 'accept':
+						await client.mutation(api.rounds.accept, turn);
+						break;
+					case 'draw':
+						await client.mutation(api.rounds.draw, turn);
+						break;
+					case 'cancel':
+						await client.mutation(api.rounds.cancel, { ...turn, card: command.card });
+						break;
+					case 'vote':
+						await client.mutation(api.rounds.vote, { ...turn, continue: command.continue });
+						break;
+					case 'next':
+						await client.mutation(api.rounds.next, turn);
+						break;
+				}
+			});
 		} catch (failure) {
 			// Server reasons are English-only, so players see a localized generic message.
 			console.error(`Round ${command.kind} failed`, failure);
@@ -113,16 +117,14 @@
 			moving = false;
 		}
 	}
-	// A Round in play here, or a command awaiting its outcome, keeps every tab on this build. An
-	// active Game's Round counts as in play while it loads, so opening the table leaves no gap.
+	// A Round in play here keeps every tab on this build; commands hold their own block until their
+	// outcome, even if the table closes first. An active Game's Round counts as in play while it
+	// loads, so opening the table leaves no gap.
 	const live = $derived(
 		game.status === 'active' && (round.data === undefined || round.data.result === null)
 	);
 	$effect(() => {
 		if (live) return updates.hold('live-round');
-	});
-	$effect(() => {
-		if (moving || intervening) return updates.hold('unresolved-move');
 	});
 	// Host interventions and abandonment votes ask for confirmation first, keyed by action.
 	type ConfirmKey = 'stop' | 'abandon' | `remove:${string}`;
@@ -138,7 +140,7 @@
 		intervening = true;
 		interventionError = false;
 		try {
-			await action();
+			await updates.holdDuring('unresolved-move', action);
 			confirming = null;
 		} catch (failure) {
 			console.error('Intervention failed', failure);

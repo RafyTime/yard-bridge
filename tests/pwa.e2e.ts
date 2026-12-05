@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { nextBuildPage, serviceWorkerControls, test as updateTest } from './fixtures/next-build';
+import { nextBuildHtml, serviceWorkerControls, test as updateTest } from './fixtures/next-build';
 
 test('installs an app shell that reloads offline in every configured language', async ({
 	page,
@@ -78,6 +78,20 @@ test('installs an app shell that reloads offline in every configured language', 
 	expect(cachedPaths).not.toContain('/api/pwa-test');
 });
 
+test('a manual update check that never reaches the app worker says so', async ({ page }) => {
+	// The app worker never registers, as when its first install stalls.
+	await page.addInitScript(() => {
+		ServiceWorkerContainer.prototype.register = () => new Promise(() => {});
+	});
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Account and settings', exact: true }).click();
+	const account = page.getByRole('dialog', { name: 'Account and settings', exact: true });
+	await account.getByRole('button', { name: 'Check for updates', exact: true }).click();
+	await expect(account.getByRole('alert')).toHaveText(
+		"Couldn't check for updates. Check your connection and try again."
+	);
+});
+
 updateTest(
 	'a new build waits for one tap, then every open tab adopts it on its own page',
 	async ({ page, context, deployment }) => {
@@ -102,12 +116,12 @@ updateTest(
 		const otherReload = other.getByRole('button', { name: 'Оновити застосунок', exact: true });
 		await expect(reload).toBeVisible();
 		await expect(otherReload).toBeVisible();
-		await expect(nextBuildPage(page)).toHaveCount(0);
-		await expect(nextBuildPage(other)).toHaveCount(0);
+		await expect(nextBuildHtml(page)).toHaveCount(0);
+		await expect(nextBuildHtml(other)).toHaveCount(0);
 
 		await reload.click();
-		await expect(nextBuildPage(page)).toHaveCount(1);
-		await expect(nextBuildPage(other)).toHaveCount(1);
+		await expect(nextBuildHtml(page)).toHaveCount(1);
+		await expect(nextBuildHtml(other)).toHaveCount(1);
 		expect(new URL(page.url()).pathname).toBe('/');
 		expect(new URL(other.url()).pathname).toBe('/uk');
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -118,7 +132,7 @@ updateTest(
 		await context.setOffline(true);
 		await page.reload();
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-		await expect(nextBuildPage(page)).toHaveCount(1);
+		await expect(nextBuildHtml(page)).toHaveCount(1);
 	}
 );
 
@@ -134,9 +148,9 @@ updateTest(
 			.getByRole('alert')
 			.filter({ hasText: "Couldn't apply the update. Try again." });
 
-		// The browser can't report play in other tabs.
+		// The browser can't check play in other tabs.
 		await page.evaluate(() => {
-			navigator.locks.query = () => Promise.reject(new Error('Lock state unavailable'));
+			navigator.locks.request = () => Promise.reject(new Error('Lock manager unavailable'));
 		});
 		await reload.click();
 		await expect(failure).toBeVisible();
@@ -144,7 +158,7 @@ updateTest(
 
 		// The new build never takes over.
 		await page.evaluate(async () => {
-			Reflect.deleteProperty(navigator.locks, 'query');
+			Reflect.deleteProperty(navigator.locks, 'request');
 			const waiting = (await navigator.serviceWorker.getRegistration())?.waiting;
 			if (!waiting) throw new Error('No build is waiting.');
 			waiting.postMessage = () => {};
@@ -154,7 +168,7 @@ updateTest(
 		await expect(page.getByRole('button', { name: 'Please wait…', exact: true })).toBeDisabled();
 		await expect(failure).toBeVisible({ timeout: 20_000 });
 		await expect(reload).toBeEnabled();
-		await expect(nextBuildPage(page)).toHaveCount(0);
+		await expect(nextBuildHtml(page)).toHaveCount(0);
 
 		// Without Web Locks, a tab sees only its own play, and none blocks the update here.
 		await page.addInitScript(() =>
@@ -162,6 +176,6 @@ updateTest(
 		);
 		await page.reload();
 		await reload.click();
-		await expect(nextBuildPage(page)).toHaveCount(1);
+		await expect(nextBuildHtml(page)).toHaveCount(1);
 	}
 );

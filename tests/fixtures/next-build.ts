@@ -73,8 +73,11 @@ export const test = base.extend<{ deployment: Awaited<ReturnType<typeof deploy>>
 	}
 });
 
-/** Matches once the page runs the next build. */
-export function nextBuildPage(page: Page) {
+/**
+ * Matches once the page's HTML came from the next build. It checks the served marker only, not
+ * which bundles the page loaded.
+ */
+export function nextBuildHtml(page: Page) {
 	return page.locator('meta[name="yard-bridge-test-build"]');
 }
 
