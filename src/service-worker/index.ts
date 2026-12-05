@@ -3,7 +3,7 @@ import { version } from '$app/env';
 import { immutable, assets, prerendered } from '$app/manifest';
 import { resolve } from '$app/paths';
 import type { Path } from '$app/types';
-import { skipWaitingMessage } from '../lib/skip-waiting';
+import { skipWaitingMessage } from '#lib/skip-waiting.js';
 
 const cachePrefix = 'yard-bridge-shell-';
 const cacheName = `${cachePrefix}${version}`;

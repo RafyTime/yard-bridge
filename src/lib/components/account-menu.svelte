@@ -27,9 +27,9 @@
 	import { install } from '#lib/install.svelte.js';
 	import { updates } from '#lib/updates.svelte.js';
 	import AvatarComposer from './avatar-composer.svelte';
-	import InstallGuide from './install-guide.svelte';
+	import InstallGuide from '#lib/components/install-guide.svelte';
 	import PlayerAvatar from './player-avatar.svelte';
-	import UpdateAction from './update-action.svelte';
+	import UpdateAction from '#lib/components/update-action.svelte';
 
 	let {
 		signedIn,

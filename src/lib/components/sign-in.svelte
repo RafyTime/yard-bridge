@@ -12,7 +12,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { install } from '#lib/install.svelte.js';
-	import InstallGuide from './install-guide.svelte';
+	import InstallGuide from '#lib/components/install-guide.svelte';
 
 	let {
 		offering = $bindable(false)
