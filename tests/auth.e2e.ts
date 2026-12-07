@@ -1298,7 +1298,8 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 		.poll(() => other.evaluate(async () => (await navigator.locks.query()).held?.length ?? 0))
 		.toBe(0);
 	await reload.click();
-	await expect(nextBuildHtml(other)).toHaveCount(1);
+	// Under full-suite load the takeover can outlast the default timeout; the app allows it 10s.
+	await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 15_000 });
 	await expect(nextBuildHtml(page)).toHaveCount(1);
 	expect(page.url()).toBe(gamesURL);
 	await expect(page.getByRole('link', { name: /Update table/ })).toBeVisible();
