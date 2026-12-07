@@ -169,6 +169,20 @@ export const scenarios = {
 		phase: { kind: 'turn' },
 		next: '10♣'
 	},
+	'big-hand': {
+		label: 'Big hand · 12 cards',
+		refs: '#48',
+		hand: '9♥ 9♣ K♥ 6♠ J♦ Q♣ 7♥ 10♠ A♦ 8♣ 7♠ K♦',
+		top: '9♦',
+		phase: { kind: 'turn' }
+	},
+	'huge-hand': {
+		label: 'Huge hand · 18 cards',
+		refs: '#48',
+		hand: '9♥ 9♣ K♥ 6♠ J♦ Q♣ 7♥ 10♠ A♦ 8♣ 7♠ K♦ 10♥ Q♥ 6♣ A♣ 8♦ J♠',
+		top: '9♦',
+		phase: { kind: 'turn' }
+	},
 	jack: {
 		label: 'Jack · choose then confirm',
 		refs: '#57',

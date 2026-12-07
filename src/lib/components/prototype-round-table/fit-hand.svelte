@@ -45,7 +45,7 @@
 		const outer = Math.min(cardWidth + 10, room / Math.max(groups + (n - 1 - groups) * ratio, 1));
 		return cards.map((_, i) => (i === 0 ? 0 : starts[i] ? outer : Math.min(outer * ratio, 26)));
 	});
-	const overlapping = $derived(mode !== 'rows' && steps.some((step) => step < cardWidth));
+	const overlapping = $derived(mode !== 'rows' && steps.slice(1).some((step) => step < cardWidth));
 	const isFresh = (card: Card) => table.fresh.some((item) => same(item, card));
 </script>
 

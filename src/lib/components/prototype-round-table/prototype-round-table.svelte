@@ -5,6 +5,8 @@
 	// Sample data only; nothing reaches Convex. The switcher sits at the top so it never
 	// covers the hand dock whose reach (#58) is the thing being judged.
 	import { untrack } from 'svelte';
+	import { HugeiconsIcon } from '@hugeicons/svelte';
+	import { SmartPhone01Icon } from '@hugeicons/core-free-icons';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import PrototypeSwitcher from '../prototype-switcher.svelte';
@@ -52,6 +54,16 @@
 {:else if variant === 'B'}<VariantSheet {table} />
 {:else if variant === 'C'}<VariantLog {table} />
 {:else}<VariantCombined {table} {hand} />{/if}
+
+<!-- Phones held sideways get a prompt instead of a broken table; the web can't lock rotation. -->
+<div
+	class="fixed inset-0 z-[60] hidden flex-col items-center justify-center gap-3 bg-background p-6 text-center [@media(orientation:landscape)_and_(max-height:500px)]:flex"
+	role="alert"
+>
+	<HugeiconsIcon icon={SmartPhone01Icon} size={40} class="motion-safe:animate-pulse" />
+	<p class="font-semibold">Turn your phone upright</p>
+	<p class="text-sm text-muted-foreground">The table is laid out for portrait.</p>
+</div>
 
 <PrototypeSwitcher {variants} current={variant}>
 	{#snippet extra()}
