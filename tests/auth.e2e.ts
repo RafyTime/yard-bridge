@@ -1247,7 +1247,28 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 	const deck = dealDeck([cards('Ks Kd Qs 9c'), cards('Qc Ac 7d 8s Qd')], card('9h'), cards('10h'));
 	backend.scriptNextRound([...shuffleValues(orderedDeck, deck), choice(0, 2)]);
 	await page.getByRole('button', { name: 'Review and start', exact: true }).click();
+	// While a tab hands off an update it holds the play gate exclusively; a command waits for it.
+	await page.evaluate(
+		() =>
+			new Promise<void>((taken) => {
+				void navigator.locks.request('yard-bridge:play', () => {
+					taken();
+					return new Promise<void>((release) => Object.assign(window, { releaseGate: release }));
+				});
+			})
+	);
 	await page.getByRole('button', { name: 'Start first round', exact: true }).click();
+	await expect
+		.poll(() =>
+			page.evaluate(async () =>
+				(await navigator.locks.query()).pending?.some((lock) => lock.name === 'yard-bridge:play')
+			)
+		)
+		.toBe(true);
+	await backend.settled();
+	expect(backend.mutationCalls('rounds:start')).toBe(0);
+	await page.evaluate(() => (window as Window & { releaseGate?: () => void }).releaseGate?.());
+	await expect(page.getByRole('button', { name: 'Please wait…', exact: true })).toHaveCount(0);
 	await switchAccount(page, backend, gameURL, 'guest@example.com');
 	await expect(page.getByRole('status').filter({ hasText: 'Your turn.' })).toBeVisible();
 

@@ -30,6 +30,8 @@ class Updates {
 	/** Blockers this tab holds, one entry per hold. */
 	#holds = $state<UpdateBlocker[]>([]);
 	#reloadPending = false;
+	/** The worker that served this page's build. */
+	#controller: ServiceWorker | null = null;
 	/** A newer build has installed and waits for a player to apply it. */
 	ready = $state(false);
 	/** The outcome of the latest manual check, until a build is ready. */
@@ -43,16 +45,17 @@ class Updates {
 	constructor() {
 		if (!browser || !('serviceWorker' in navigator)) return;
 		const { serviceWorker } = navigator;
-		// A first visit gains a controller without a new build; only a takeover is an update.
-		let controlled = serviceWorker.controller !== null;
+		this.#controller = serviceWorker.controller;
 		serviceWorker.addEventListener('controllerchange', () => {
+			// A first visit gains a controller without a new build; only a takeover is an update.
+			if (!this.#controller) {
+				this.#controller = serviceWorker.controller;
+				return;
+			}
 			// Whichever tab applied it, this tab adopts the new build on its current page, but not
 			// in the middle of its own play: it reloads once that ends.
-			if (controlled) {
-				this.#reloadPending = true;
-				this.#reloadWhenFree();
-			}
-			controlled = true;
+			this.#reloadPending = true;
+			this.#reloadWhenFree();
 		});
 		this.#registration = serviceWorker.ready.then((registration) => {
 			this.#watch(registration);
@@ -63,6 +66,14 @@ class Updates {
 		document.addEventListener('visibilitychange', () => {
 			if (document.visibilityState === 'visible') void this.#update().catch(warnUpdateFailed);
 		});
+	}
+
+	/** A newer build took over, possibly before this tab's controllerchange event arrives. */
+	#tookOver() {
+		return (
+			this.#reloadPending ||
+			(this.#controller !== null && navigator.serviceWorker.controller !== this.#controller)
+		);
 	}
 
 	#reloadWhenFree() {
@@ -143,7 +154,8 @@ class Updates {
 
 	/**
 	 * Takes the gate exclusively if no tab plays, then asks the worker to take over. The gate stays
-	 * taken until the takeover lands or fails, so play starting meanwhile waits for the handoff.
+	 * taken until this tab reloads into the new build or the attempt fails, so play starting
+	 * meanwhile waits for the handoff.
 	 */
 	async #takeOver(worker: ServiceWorker): Promise<ApplyIssue | null> {
 		if (!locks) {
@@ -166,16 +178,18 @@ class Updates {
 	/** Resolves once the worker took over, or the attempt failed visibly. */
 	#handOff(worker: ServiceWorker) {
 		const { serviceWorker } = navigator;
+		// Resolving releases the gate. After a takeover this never resolves: the reload unloads this
+		// tab and frees it, so play elsewhere waits until those tabs have seen the takeover too.
 		return new Promise<void>((resolve) => {
-			const end = () => {
+			const stopWatching = () => {
 				clearTimeout(timeout);
 				worker.removeEventListener('statechange', onState);
-				serviceWorker.removeEventListener('controllerchange', end);
-				resolve();
+				serviceWorker.removeEventListener('controllerchange', stopWatching);
 			};
 			// A worker that goes redundant or stays waiting ends the attempt visibly.
 			const fail = () => {
-				end();
+				stopWatching();
+				resolve();
 				if (worker.state === 'activating' || worker.state === 'activated') return;
 				console.error('Update did not take over', worker.state);
 				this.applyIssue = 'failed';
@@ -187,7 +201,7 @@ class Updates {
 			const timeout = setTimeout(fail, takeoverTimeout);
 			worker.addEventListener('statechange', onState);
 			// The controller change reloads every tab.
-			serviceWorker.addEventListener('controllerchange', end);
+			serviceWorker.addEventListener('controllerchange', stopWatching);
 			worker.postMessage(skipWaitingMessage);
 		});
 	}
@@ -196,33 +210,70 @@ class Updates {
 	 * Blocks updates in every tab until the returned release runs; use it as an effect's cleanup.
 	 */
 	hold(blocker: UpdateBlocker) {
-		if (!browser) return () => {};
-		let release = () => {};
-		const released = new Promise<void>((resolve) => (release = resolve));
-		for (const name of [gate, labelLock(blocker)]) {
-			void locks
-				?.request(name, { mode: 'shared' }, () => released)
-				.catch((error: unknown) =>
-					console.error(`Update blocker ${blocker} is visible to this tab only`, error)
-				);
-		}
-		// Effects call this, so the holds must not become one of their dependencies.
-		untrack(() => this.#holds.push(blocker));
-		return () => {
-			untrack(() => this.#holds.splice(this.#holds.indexOf(blocker), 1));
-			release();
-			this.#reloadWhenFree();
-		};
+		return this.#hold(blocker).release;
 	}
 
-	/** Blocks updates in every tab while `work` runs, whether or not its caller stays mounted. */
-	async holdDuring<T>(blocker: UpdateBlocker, work: () => Promise<T>) {
-		const release = this.hold(blocker);
+	/**
+	 * Blocks updates in every tab while `work` runs, whether or not its caller stays mounted. During
+	 * an update handoff it waits for the gate first; if the update lands meanwhile, `work` never
+	 * runs and the tab reloads into the new build instead.
+	 */
+	async holdDuring<T>(blocker: UpdateBlocker, work: () => Promise<T>): Promise<T> {
+		const { granted, release } = this.#hold(blocker);
 		try {
+			if (!(await granted)) return await new Promise<never>(() => {});
 			return await work();
 		} finally {
 			release();
 		}
+	}
+
+	/**
+	 * Takes a shared hold on the gate. The hold counts for this tab only once the gate is granted,
+	 * so play shown during a handoff doesn't keep this tab on the old build. `granted` resolves
+	 * false when a newer build took over first and this tab is about to reload.
+	 */
+	#hold(blocker: UpdateBlocker) {
+		if (!browser) return { granted: Promise.resolve(true), release: () => {} };
+		let free = () => {};
+		const released = new Promise<void>((resolve) => (free = resolve));
+		let done = false;
+		let counted = false;
+		let grant: (ok: boolean) => void = () => {};
+		const granted = new Promise<boolean>((resolve) => (grant = resolve));
+		const onGrant = () => {
+			if (done || this.#tookOver()) return grant(false);
+			// Effects call this, so the holds must not become one of their dependencies.
+			untrack(() => this.#holds.push(blocker));
+			counted = true;
+			grant(true);
+		};
+		const degrade = (error: unknown) => {
+			console.error(`Update blocker ${blocker} is visible to this tab only`, error);
+			onGrant();
+		};
+		if (!locks) onGrant();
+		else {
+			void locks
+				.request(gate, { mode: 'shared' }, () => {
+					onGrant();
+					return released;
+				})
+				.catch(degrade);
+			void locks
+				.request(labelLock(blocker), { mode: 'shared' }, () => released)
+				.catch((error: unknown) =>
+					console.error(`Update blocker ${blocker} can't name itself to other tabs`, error)
+				);
+		}
+		const release = () => {
+			if (done) return;
+			done = true;
+			free();
+			if (counted) untrack(() => this.#holds.splice(this.#holds.indexOf(blocker), 1));
+			this.#reloadWhenFree();
+		};
+		return { granted, release };
 	}
 }
 
