@@ -1,7 +1,7 @@
 <script lang="ts">
 	// PROTOTYPE (#48): Round table layouts on /?prototype=table, switchable with
 	// ?variant=A|B|C|D, each driven through every table state with ?state=<scenario>.
-	// D combines the owner's picks from A–C and takes ?hand=fan|groups|rows to compare hands.
+	// D combines the owner's picks from A–C and takes ?hand=adaptive|fan|groups|rows to compare hands.
 	// Sample data only; nothing reaches Convex. The switcher sits at the top so it never
 	// covers the hand dock whose reach (#58) is the thing being judged.
 	import { untrack } from 'svelte';
@@ -25,7 +25,7 @@
 	});
 	const hand = $derived.by((): HandMode => {
 		const mode = page.url.searchParams.get('hand');
-		return mode === 'groups' || mode === 'rows' ? mode : 'fan';
+		return mode === 'fan' || mode === 'groups' || mode === 'rows' ? mode : 'adaptive';
 	});
 	const scenario = $derived.by((): ScenarioId => {
 		const id = page.url.searchParams.get('state');
@@ -78,7 +78,7 @@
 				>{/each}
 		</select>
 		{#if variant === 'D'}<select
-				class="h-7 w-18 rounded-full bg-white/15 px-2 text-xs sm:w-28"
+				class="h-7 w-20 rounded-full bg-white/15 px-2 text-xs sm:w-28"
 				aria-label="Hand layout"
 				value={hand}
 				onchange={(event) => choose('hand', event.currentTarget.value)}

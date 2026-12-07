@@ -13,6 +13,7 @@
 		order = 0,
 		dim = false,
 		stacked = false,
+		corner = false,
 		class: className
 	}: {
 		/** Omit for a face-down card. */
@@ -25,6 +26,8 @@
 		dim?: boolean;
 		/** In an overlapping hand: badges hug the visible left edge. */
 		stacked?: boolean;
+		/** Also print a small suit under the rank, for hands whose lower half can be covered. */
+		corner?: boolean;
 		class?: string;
 	} = $props();
 	const sizes = {
@@ -52,15 +55,24 @@
 			? dim
 				? 'bg-stone-400 text-stone-700 dark:bg-stone-600 dark:text-stone-800'
 				: cn('bg-white', isRed(card.suit) ? 'text-[#e5534b]' : 'text-stone-900')
-			: 'bg-[repeating-linear-gradient(45deg,#2f4a6d_0_4px,#36557c_4px_8px)]',
+			: 'bg-[repeating-linear-gradient(45deg,#2f4a6d_0_4px,#36557c_4px_8px)] ring-[1.5px] ring-white ring-inset',
 		marked && 'ring-2 ring-amber-400 ring-offset-1 ring-offset-transparent',
 		order > 0 && 'ring-2 ring-sky-500',
 		className
 	)}
 >
 	{#if card}
-		<span class="absolute top-[7%] left-[13%] leading-none font-medium tracking-tight"
-			>{card.rank}</span
+		<span
+			class="absolute top-[7%] left-[13%] flex flex-col items-start gap-[0.12em] leading-none font-medium tracking-tight"
+			>{card.rank}{#if corner}<svg viewBox="0 0 24 24" class="size-[0.55em]" aria-hidden="true"
+					><path
+						d={path(card.suit)}
+						fill="currentColor"
+						stroke="currentColor"
+						stroke-width="1.5"
+						stroke-linejoin="round"
+					/></svg
+				>{/if}</span
 		>
 		<svg
 			viewBox="0 0 24 24"
