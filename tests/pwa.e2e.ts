@@ -100,12 +100,18 @@ updateTest(
 		const other = await context.newPage();
 		await other.goto(deployment.url('/uk'));
 		await serviceWorkerControls(other);
+
+		// Update checks on one registration run in order, so once this check reports the current
+		// build, the tabs' launch checks are done and only the next manual check can find the update.
+		await page.getByRole('button', { name: 'Account and settings', exact: true }).click();
+		const account = page.getByRole('dialog', { name: 'Account and settings', exact: true });
+		const check = account.getByRole('button', { name: 'Check for updates', exact: true });
+		await check.click();
+		await expect(account.getByRole('status')).toHaveText('You have the latest version.');
 		deployment.release();
 
 		// A manual check from the app menu finds the new build; it waits for the player's consent.
-		await page.getByRole('button', { name: 'Account and settings', exact: true }).click();
-		const account = page.getByRole('dialog', { name: 'Account and settings', exact: true });
-		await account.getByRole('button', { name: 'Check for updates', exact: true }).click();
+		await check.click();
 		await expect(
 			account.getByRole('button', { name: 'Reload to update', exact: true })
 		).toBeVisible();
