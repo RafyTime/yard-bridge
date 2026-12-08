@@ -60,7 +60,14 @@ export async function authBackend(context: BrowserContext) {
 	// Each socket's pending message work, and how many calls each mutation has received.
 	const socketWork = new Set<() => Promise<void>>();
 	const mutationCalls = new Map<string, number>();
+	// While unreachable, open connections drop and new ones close at once, as on a lost network.
+	let reachable = true;
+	const openSockets = new Set<() => void>();
 	await context.routeWebSocket(/\/api\/.*\/sync/, (socket) => {
+		if (!reachable) {
+			void socket.close();
+			return;
+		}
 		let identity: { subject: string; issuer: string } | null = null;
 		let version = { querySet: 0, identity: 0, ts: 'AAAAAAAAAAA=' };
 		let clock = 0n;
@@ -100,10 +107,17 @@ export async function authBackend(context: BrowserContext) {
 		const pending = () => work;
 		refreshPeers.add(refresh);
 		socketWork.add(pending);
-		socket.onClose(() => {
+		const forget = () => {
+			openSockets.delete(close);
 			refreshPeers.delete(refresh);
 			socketWork.delete(pending);
-		});
+		};
+		const close = () => {
+			forget();
+			void socket.close();
+		};
+		openSockets.add(close);
+		socket.onClose(forget);
 		socket.onMessage((raw) => {
 			const received: ClientMessage = JSON.parse(String(raw));
 			if (received.type === 'Mutation')
@@ -241,6 +255,14 @@ export async function authBackend(context: BrowserContext) {
 		},
 		failDelivery() {
 			deliveryFails = true;
+		},
+		// Drops every connection and refuses new ones until `reconnect`.
+		disconnect() {
+			reachable = false;
+			for (const close of openSockets) close();
+		},
+		reconnect() {
+			reachable = true;
 		},
 		// Drops the connection instead of answering the next action, as a flaky network would.
 		dropNextAction() {

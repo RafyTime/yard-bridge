@@ -25,11 +25,14 @@
 	let {
 		username,
 		avatar,
+		readOnly,
 		children
 	}: {
 		username: string;
 		/** The saved avatar. */
 		avatar: Avatar;
+		/** Shows the saved avatar without letting it change. */
+		readOnly: boolean;
 		/** Rendered between the stage and the pickers. */
 		children: Snippet;
 	} = $props();
@@ -77,7 +80,7 @@
 	let saveFailed = $state(false);
 
 	async function choose(next: Avatar) {
-		if (sameAvatar(next, shown)) return;
+		if (readOnly || sameAvatar(next, shown)) return;
 		shown = next;
 		saveFailed = false;
 		try {
@@ -103,6 +106,7 @@
 		size="icon"
 		class="absolute -right-1 -bottom-1 size-11 rounded-full shadow"
 		onclick={surprise}
+		disabled={readOnly}
 		aria-label={m.profile_avatar_random()}
 		title={m.profile_avatar_random()}
 		><HugeiconsIcon icon={DiceIcon} size={20} aria-hidden="true" /></Button
@@ -114,6 +118,7 @@ selection ring sits inside each swatch. Spacing 0 would style them as joined seg
 <ToggleGroup.Root
 	type="single"
 	spacing={1}
+	disabled={readOnly}
 	bind:value={() => shown.color, (value) => isColor(value) && choose({ ...shown, color: value })}
 	aria-label={m.profile_avatar_color()}
 	class="grid w-full grid-cols-8 justify-items-center gap-0"
@@ -136,6 +141,7 @@ selection ring sits inside each swatch. Spacing 0 would style them as joined seg
 <ToggleGroup.Root
 	type="single"
 	spacing={2}
+	disabled={readOnly}
 	bind:value={
 		() => shown.illustration,
 		(value) => isIllustration(value) && choose({ ...shown, illustration: value })
