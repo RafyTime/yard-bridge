@@ -18,6 +18,8 @@ async function createGame(page: Page, name: string) {
 }
 
 const offlineStatus = "You're offline · Read-only";
+const emptySaved =
+	'No games are saved on this device. Connect to the internet to see your games and pick up where you left off.';
 
 // Each test previews the build on its own server. Closing it stands in for a lost network on
 // reloads: the browser's offline emulation also blocks the app worker's cached build files.
@@ -106,24 +108,24 @@ test('sign-out and account switching hide the prior account’s saved views in e
 	await other.goto(deployment.url('/'));
 	await expect(other.getByRole('link', { name: /Leo table/ })).toBeVisible();
 
+	// Signing out discards the saved views, so another tab that loses its connection has none.
 	await signOut(page);
-	await expect(other.getByLabel('Email address')).toBeVisible();
+	await goOffline(context, backend);
+	await expect(other.getByRole('status').filter({ hasText: offlineStatus })).toBeVisible();
+	await expect(other.getByText(emptySaved, { exact: true })).toBeVisible();
 	await expect(other.getByText('Leo table')).toHaveCount(0);
 
 	// Another account on the same browser never sees the first one's saved Games.
+	backend.reconnect();
+	await context.setOffline(false);
 	await signInAs(page, backend, 'guest@example.com', { installOffer: false });
-	await expect(other.getByRole('button', { name: 'New game', exact: true })).toBeEnabled();
+	await expect(page.getByText('No unfinished games yet. Create your first table.')).toBeVisible();
 	backend.disconnect();
 	await deployment.close();
 	await other.reload();
 	await expect(
 		other.getByRole('status').filter({ hasText: 'Reconnecting · Read-only' })
 	).toBeVisible();
-	await expect(
-		other.getByText(
-			'No games are saved on this device. Connect to the internet to see your games and pick up where you left off.',
-			{ exact: true }
-		)
-	).toBeVisible();
+	await expect(other.getByText(emptySaved, { exact: true })).toBeVisible();
 	await expect(other.getByText('Leo table')).toHaveCount(0);
 });

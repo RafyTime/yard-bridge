@@ -29,12 +29,26 @@ const backOnlineFor = 4_000;
 function readSaved(raw: string | null): SavedViews | null {
 	if (raw === null) return null;
 	try {
-		const saved: SavedViews = JSON.parse(raw);
-		return typeof saved.account === 'string' ? saved : null;
+		const saved: unknown = JSON.parse(raw);
+		if (isSavedViews(saved)) return saved;
+		console.warn('Saved views have an unknown shape and were ignored');
+		return null;
 	} catch (error) {
 		console.warn('Saved views are unreadable and were ignored', error);
 		return null;
 	}
+}
+
+// Only this app writes them, under a versioned key, so the outer shape is enough to trust.
+function isSavedViews(value: unknown): value is SavedViews {
+	if (typeof value !== 'object' || value === null) return false;
+	const { account, syncedAt, profile, games } = value as Record<string, unknown>;
+	return (
+		typeof account === 'string' &&
+		typeof syncedAt === 'number' &&
+		(profile === null || (typeof profile === 'object' && 'username' in profile)) &&
+		(games === null || Array.isArray(games))
+	);
 }
 
 function storedViews() {
@@ -68,8 +82,13 @@ class Offline {
 	#connectionCount = $state(0);
 	/** The connection failed or dropped since the last confirmed sync. */
 	#degraded = $state(browser && !navigator.onLine);
-	/** The server confirmed this session's account on the current connection. */
-	#confirmed = $state(false);
+	/** The account the server confirmed on the current connection. */
+	#confirmedAccount = $state<string | null>(null);
+	/** Current results of the saved queries, read once a sync is confirmed. */
+	#results: {
+		profile: () => SavedViews['profile'] | undefined;
+		games: () => SavedViews['games'] | undefined;
+	} | null = null;
 	#attempt = 0;
 	#stored = $state(storedViews());
 	#backOnlineTimer: ReturnType<typeof setTimeout> | undefined;
@@ -80,7 +99,7 @@ class Offline {
 	/** Saved views of the signed-in account only; another account's never show. */
 	readonly saved: SavedViews | null;
 	readonly status: ConnectionStatus = $derived.by(() => {
-		if (this.#online && this.#connected && this.#confirmed) return 'live';
+		if (this.#online && this.#connected && this.#confirmed()) return 'live';
 		if (!this.#degraded) return 'connecting';
 		return this.#online ? 'reconnecting' : 'offline';
 	});
@@ -127,6 +146,11 @@ class Offline {
 		$effect(() => this.#saveConfirmedViews());
 	}
 
+	/** A token for another account needs its own confirmation. */
+	#confirmed() {
+		return this.#confirmedAccount !== null && this.#confirmedAccount === this.account;
+	}
+
 	#track(state: ReturnType<ConvexClient['connectionState']>) {
 		if (this.#connected && !state.isWebSocketConnected) this.#lose();
 		// A launch whose first connection fails reads saved views instead of waiting.
@@ -137,8 +161,8 @@ class Offline {
 
 	/** The saved views stayed current until a live connection dropped. */
 	#lose() {
-		if (this.status === 'live' && this.saved) this.#write({ ...this.saved, syncedAt: Date.now() });
-		this.#confirmed = false;
+		if (this.status === 'live') this.#touch();
+		this.#confirmedAccount = null;
 		this.#degraded = true;
 	}
 
@@ -146,7 +170,7 @@ class Offline {
 	#confirmSync() {
 		const token = this.#auth.token;
 		const account = this.account;
-		if (!this.#connected || this.#confirmed || !token || !account) return;
+		if (!this.#connected || this.#confirmed() || !token || !account) return;
 		const connection = this.#connectionCount;
 		const attempt = ++this.#attempt;
 		this.#client.query(api.players.confirmSync, { attempt }).then(
@@ -154,16 +178,18 @@ class Offline {
 				// A newer connection or token runs its own check.
 				if (attempt !== this.#attempt || connection !== this.#connectionCount) return;
 				if (!this.#connected || confirmed !== account) return;
-				this.#confirm();
+				this.#confirm(account);
 			},
 			// The session refreshes or signs out on its own; its new token checks again.
 			(error: unknown) => console.warn('Sync check failed', error)
 		);
 	}
 
-	#confirm() {
-		this.#confirmed = true;
-		if (this.saved) this.#write({ ...this.saved, syncedAt: Date.now() });
+	#confirm(account: string) {
+		this.#confirmedAccount = account;
+		// Results that arrived before the confirmation weren't saved; save what they are now.
+		this.#save(account, { profile: this.#results?.profile(), games: this.#results?.games() });
+		this.#touch();
 		if (!this.#degraded) return;
 		this.#degraded = false;
 		this.backOnline = true;
@@ -175,28 +201,46 @@ class Offline {
 	#saveConfirmedViews() {
 		const account = this.account;
 		if (!account || !this.#auth.isAuthenticated) return;
-		const save = (views: Partial<Pick<SavedViews, 'profile' | 'games'>>) => {
-			// Only a live connection delivers confirmed results.
-			if (!this.#connected) return;
-			const base =
-				this.#stored?.account === account
-					? this.#stored
-					: { account, syncedAt: 0, profile: null, games: null };
-			this.#write({ ...base, ...views, syncedAt: Date.now() });
-		};
 		// Failures surface where the views are shown; nothing is saved from them.
 		const ignore = () => {};
-		const stopProfile = this.#client.onUpdate(
+		const profile = this.#client.onUpdate(
 			api.players.viewer,
 			{},
-			(profile) => profile.id === account && save({ profile }),
+			(profile) => this.#save(account, { profile }),
 			ignore
 		);
-		const stopGames = this.#client.onUpdate(api.games.list, {}, (games) => save({ games }), ignore);
+		const games = this.#client.onUpdate(
+			api.games.list,
+			{},
+			(games) => this.#save(account, { games }),
+			ignore
+		);
+		this.#results = { profile: currentResult(profile), games: currentResult(games) };
 		return () => {
-			stopProfile();
-			stopGames();
+			this.#results = null;
+			profile();
+			games();
 		};
+	}
+
+	/**
+	 * Saves results only once the server confirmed this account on a live connection: until then a
+	 * result may be one the client kept from before a reconnect or from the previous account.
+	 */
+	#save(account: string, views: Partial<Pick<SavedViews, 'profile' | 'games'>>) {
+		if (!this.#connected || !this.#confirmed() || this.account !== account) return;
+		if (views.profile && views.profile.id !== account) return;
+		const known = Object.fromEntries(Object.entries(views).filter(([, value]) => value));
+		const base =
+			this.#stored?.account === account
+				? this.#stored
+				: { account, syncedAt: 0, profile: null, games: null };
+		this.#write({ ...base, ...known, syncedAt: Date.now() });
+	}
+
+	/** The saved views are current as of now. */
+	#touch() {
+		if (this.saved) this.#write({ ...this.saved, syncedAt: Date.now() });
 	}
 
 	#write(views: SavedViews) {
@@ -217,6 +261,17 @@ class Offline {
 			// Blocked storage holds nothing to discard.
 		}
 	}
+}
+
+/** Reads a subscription's latest result, or nothing while it has none or failed. */
+function currentResult<T>(subscription: { getCurrentValue: () => T | undefined }) {
+	return () => {
+		try {
+			return subscription.getCurrentValue();
+		} catch {
+			return undefined;
+		}
+	};
 }
 
 const contextKey = Symbol('offline');
