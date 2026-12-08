@@ -1,0 +1,154 @@
+// The Round table's words: card names, the recent-moves feed and the status line. Seats are named
+// by their players' usernames (#55), and counts use the locale's plurals (#56).
+import type { FunctionReturnType } from 'convex/server';
+import type { api } from '../../convex/_generated/api';
+import type { Card, Suit } from '../../convex/cards';
+import * as m from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
+
+export type Game = FunctionReturnType<typeof api.games.view>;
+export type Round = FunctionReturnType<typeof api.rounds.view>;
+export type Move = Round['recentMoves'][number];
+type SeatId = Game['seats'][number]['id'];
+
+export const suitName = (suit: Suit) =>
+	({
+		clubs: m.round_clubs,
+		diamonds: m.round_diamonds,
+		hearts: m.round_hearts,
+		spades: m.round_spades
+	})[suit]();
+
+export const cardLabel = (card: Card) =>
+	m.round_card({ rank: card.rank, suit: suitName(card.suit) });
+export const cardCount = (count: number) => m.round_cards({ count });
+const taken = (count: number) => m.round_cards_taken({ count });
+
+// One line per public event; a new event kind fails to compile here until it is described.
+export function describeMove({ seatId, event }: Move, nameOf: (id: SeatId) => string) {
+	const name = nameOf(seatId);
+	switch (event.kind) {
+		case 'start':
+			return m.round_event_start({ name, card: cardLabel(event.topCard) });
+		case 'chooseSuit':
+			return m.round_event_choose_suit({ name, suit: suitName(event.suit) });
+		case 'play': {
+			const cards = new Intl.ListFormat(getLocale()).format(event.cards.map(cardLabel));
+			return event.cards.at(-1)?.rank === 'J'
+				? m.round_event_play_jack({ name, cards, suit: suitName(event.activeSuit) })
+				: m.round_event_play({ name, cards });
+		}
+		case 'draw': {
+			const cards = taken(event.count);
+			if (event.coverWaived) return m.round_event_waive({ name, cards });
+			return event.passed
+				? m.round_event_pass({ name, cards })
+				: m.round_event_draw({ name, cards });
+		}
+		case 'accept': {
+			const cards = taken(event.count);
+			if (!event.skipped) return m.round_event_accept({ name, cards });
+			return event.count ? m.round_event_skip({ name, cards }) : m.round_event_miss({ name });
+		}
+		case 'cancel':
+			return m.round_event_cancel({ name, card: cardLabel(event.card) });
+		case 'vote':
+			return event.continue
+				? m.round_event_vote_continue({ name })
+				: m.round_event_vote_end({ name });
+		case 'stop':
+			return m.round_event_stop({ name });
+		case 'remove':
+			return event.removedSeatId === seatId
+				? m.round_event_leave({ name })
+				: m.round_event_remove({ name, removed: nameOf(event.removedSeatId) });
+		case 'abandon':
+			return m.round_event_abandon({ name });
+		default:
+			return event satisfies never;
+	}
+}
+
+/** The status line: who it is about, what is happening, and how urgent it is. */
+export type Status = {
+	seatId: SeatId;
+	title: string;
+	detail?: string;
+	tone: 'act' | 'alert' | 'wait' | 'done';
+};
+
+// What the viewer should know right now, while the Round is in play.
+export function statusOf(
+	table: Round,
+	{
+		viewerSeatId,
+		nameOf,
+		chosen,
+		jackSuit
+	}: {
+		viewerSeatId: SeatId;
+		nameOf: (id: SeatId) => string;
+		chosen: readonly Card[];
+		jackSuit: Suit | null;
+	}
+): Status {
+	const current = table.currentSeatId;
+	if (current !== viewerSeatId) {
+		const name = nameOf(current);
+		const detail = (() => {
+			if (table.opening.kind === 'choose-suit') return m.round_choose_suit_waiting({ name });
+			if (table.mustPlayDrawn) return m.round_drawn_waiting({ name });
+			if (table.mustCover) return m.round_cover_waiting({ name });
+			const { effect } = table;
+			if (effect) {
+				const cards = taken(effect.drawCount);
+				if (!effect.drawCount) return m.round_skip_effect({ name });
+				return effect.skip
+					? m.round_effect_skip({ name, cards })
+					: m.round_effect_play({ name, cards });
+			}
+			return undefined;
+		})();
+		return { seatId: current, title: m.round_waiting({ name }), detail, tone: 'wait' };
+	}
+	const mine = (title: string, detail?: string, tone: Status['tone'] = 'act') => ({
+		seatId: viewerSeatId,
+		title,
+		detail,
+		tone
+	});
+	if (table.opening.kind === 'choose-suit')
+		return mine(m.round_choose_opening(), m.round_choose_opening_hint());
+	if (table.drawnCard)
+		return mine(
+			m.round_play_drawn({ card: cardLabel(table.drawnCard) }),
+			m.round_play_drawn_hint()
+		);
+	// Offer drawing only when drawing is what the player can do next (#56).
+	if (table.mustCover && table.activeSuit) {
+		const suit = suitName(table.activeSuit);
+		return mine(
+			table.canDraw ? m.round_cover_prompt_draw({ suit }) : m.round_cover_prompt({ suit }),
+			undefined,
+			'alert'
+		);
+	}
+	// A 6 played with an effect keeps the turn for its cover, so the effect may still be on its way.
+	if (table.effect?.targetSeatId === viewerSeatId) {
+		const count = table.effect.drawCount;
+		const title = !count
+			? m.round_effect_incoming_miss()
+			: table.effect.skip
+				? m.round_effect_incoming_skip({ cards: taken(count) })
+				: m.round_effect_incoming_play({ cards: taken(count) });
+		return mine(title, table.cancelWith.length ? m.round_effect_cancel_hint() : undefined, 'alert');
+	}
+	if (chosen.length)
+		return mine(
+			chosen.at(-1)?.rank === 'J' && !jackSuit ? m.round_ready_jack() : m.round_ready(),
+			m.round_selection({ cards: chosen.map(cardLabel).join(' → ') })
+		);
+	if (table.playable.length) return mine(m.round_your_turn(), m.round_your_turn_hint());
+	if (table.canDraw) return mine(m.round_your_turn(), m.round_your_turn_draw());
+	return mine(m.round_waiting_opening());
+}

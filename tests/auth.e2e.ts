@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import type { Card } from '../src/convex/cards';
 import { authBackend } from './fixtures/auth-backend';
 import { nextBuildHtml, test as base } from './fixtures/next-build';
 import {
@@ -773,7 +774,7 @@ test('Host reviews changed rules in a phone drawer and starts the Round', async 
 	await expect(trigger).toHaveAttribute('data-slot', 'drawer-trigger');
 	await trigger.click();
 	await start.click();
-	await expect(page.getByRole('heading', { name: 'Round 1', exact: true })).toBeVisible();
+	await expect(page.getByText('Round 1 · Score cutoff 300', { exact: true })).toBeVisible();
 });
 
 test('Host edits advanced rules and copies a saved configuration into a later Game on phones', async ({
@@ -961,227 +962,386 @@ test('Rules drafts follow clean updates, require explicit conflict reload, and s
 	await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
 });
 
+// Seats Rafy as Host and Mila as guest in a new Game, both ready, and returns to Rafy's account.
+async function seatGuest(page: Page, backend: Backend, name: string) {
+	await page.goto('/');
+	await signInAs(page, backend, 'host@example.com');
+	await setUsername(page, 'Rafy');
+	await page.getByRole('button', { name: 'New game', exact: true }).click();
+	await page.getByLabel('Game name').fill(name);
+	await page.getByRole('button', { name: 'Create private game' }).click();
+	const invitation = await invitationLink(page);
+	const gameURL = page.url();
+	await switchAccount(page, backend, invitation, 'guest@example.com');
+	await setUsername(page, 'Mila');
+	await page.getByRole('button', { name: 'Request a seat', exact: true }).click();
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await page.getByRole('button', { name: 'Approve', exact: true }).click();
+	await reviewRules(page);
+	await switchAccount(page, backend, invitation, 'guest@example.com');
+	await reviewRules(page);
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	return gameURL;
+}
+
+// Deals `deck` with Rafy as the starter.
+async function startRound(page: Page, backend: Backend, deck: Card[]) {
+	backend.scriptNextRound([...shuffleValues(orderedDeck, deck), choice(0, 2)]);
+	await page.getByRole('button', { name: 'Review and start', exact: true }).click();
+	await page.getByRole('button', { name: 'Start first round', exact: true }).click();
+}
+
+// The status line above the hand.
+const roundStatus = (page: Page) =>
+	page
+		.getByRole('region', { name: /^(Your hand|Ваші карти)$/ })
+		.getByRole('status')
+		.first();
+
+// Opens the recent-moves sheet from the last-move pill on a phone and returns its lines.
+async function recentMoves(page: Page, name = 'Recent moves') {
+	await page.getByRole('button', { name: new RegExp(`^${name}: `) }).click();
+	const sheet = page.getByRole('dialog', { name, exact: true });
+	await expect(sheet).toBeVisible();
+	// Each line's text, without the avatar beside it.
+	return sheet
+		.getByRole('list', { name, exact: true })
+		.getByRole('listitem')
+		.getByRole('paragraph');
+}
+
+const fitsWidth = (page: Page) =>
+	page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
 test('players draw once on ordinary turns and play a drawn card only when it can be played', async ({
+	page,
+	backend
+}) => {
+	// Nine sign-ins across two accounts; Firefox needs more than the default budget.
+	test.slow();
+	await page.setViewportSize({ width: 390, height: 844 });
+	const gameURL = await seatGuest(page, backend, 'Turn table');
+	// Rafy opens 9♥. Mila has no match and draws 10♥; then Rafy has no match on it and draws 7♣,
+	// which cannot be played.
+	await startRound(
+		page,
+		backend,
+		dealDeck([cards('Ks Kd Qs 9c'), cards('Qc Ac 7d 8s Qd')], card('9h'), cards('10h 7c'))
+	);
+	await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+	await expect(page.getByText('Round 1 · Score cutoff 200', { exact: true })).toBeVisible();
+	const hand = page.getByRole('list', { name: 'Your hand', exact: true });
+	await expect(hand.getByRole('button', { disabled: false })).toHaveCount(0);
+	const players = page.getByRole('list', { name: 'Players', exact: true });
+	const mila = players.getByRole('listitem').filter({ hasText: 'Mila' });
+	await expect(mila).toHaveAttribute('aria-current', 'true');
+
+	await switchAccount(page, backend, gameURL, 'guest@example.com');
+	await expect(roundStatus(page)).toContainText('Your turn.');
+	await page.getByRole('button', { name: 'Draw', exact: true }).click();
+	await expect(roundStatus(page)).toContainText('Play the 10 of hearts you drew.');
+	// The drawn card is marked in the hand until it is played (#59).
+	const drawn = hand.getByRole('button', { name: 'Select 10 of hearts', exact: true });
+	await expect(drawn).toHaveAccessibleDescription('You just drew this card. Play it now.');
+	await expect(hand.getByText('New', { exact: true })).toBeVisible();
+	await expect(hand.getByRole('button', { disabled: false })).toHaveCount(1);
+	await page.reload();
+	// The feed survives the reload and shows how many cards moved, never which.
+	await expect(await recentMoves(page)).toHaveText([
+		'Mila drew 1 card.',
+		'Rafy started the round with the 9 of hearts on top.'
+	]);
+	await page.keyboard.press('Escape');
+
+	// Rafy learns that the drawn card must be played, but not which card it is (#59).
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await expect(roundStatus(page)).toHaveText(
+		'Waiting for Mila… Mila drew a playable card and must play it.'
+	);
+	await expect(page.getByText('10 of hearts', { exact: false })).toHaveCount(0);
+	await expect(page.getByLabel('10 of hearts', { exact: false })).toHaveCount(0);
+
+	await switchAccount(page, backend, gameURL, 'guest@example.com');
+	await drawn.click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(roundStatus(page)).toHaveText('Waiting for Rafy…');
+	await expect(page.getByRole('img', { name: '10 of hearts', exact: true })).toBeVisible();
+	await expect(hand.getByText('New', { exact: true })).toHaveCount(0);
+	expect(await fitsWidth(page)).toBe(true);
+
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await page.getByRole('button', { name: 'Draw', exact: true }).click();
+	await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+	await expect(mila.getByText('5 cards', { exact: true })).toBeAttached();
+	await expect(hand.getByRole('button', { name: '7 of clubs', exact: true })).toBeDisabled();
+	// A username change reaches the table without a reload (#55).
+	await setUsername(page, 'Rafael');
+	const recent = await recentMoves(page);
+	await expect(recent.first()).toHaveText('Rafael drew 1 card and passed.');
+	await expect(recent).toHaveCount(4);
+	await page.keyboard.press('Escape');
+	await page.screenshot({ path: test.info().outputPath('ordinary-turn-phone.png') });
+	await page.goto(`/uk${new URL(page.url()).search}`);
+	await page.setViewportSize({ width: 320, height: 640 });
+	await expect(roundStatus(page)).toHaveText('Чекаємо на Mila…');
+	await expect(
+		page
+			.getByRole('list', { name: 'Гравці', exact: true })
+			.getByRole('listitem')
+			.filter({ hasText: 'Mila' })
+			.getByText('5 карт', { exact: true })
+	).toBeAttached();
+	await expect((await recentMoves(page, 'Останні ходи')).first()).toHaveText(
+		'Rafael: узято 1 карту, хід передано.'
+	);
+	await page.keyboard.press('Escape');
+	expect(await fitsWidth(page)).toBe(true);
+	await page.screenshot({ path: test.info().outputPath('ordinary-turn-uk-phone.png') });
+});
+
+test('a small phone keeps the hand, Play and Draw in reach and the rules folded away', async ({
+	page,
+	backend
+}) => {
+	test.slow();
+	await page.setViewportSize({ width: 360, height: 740 });
+	const gameURL = await seatGuest(page, backend, 'Reach table');
+	// Mila has no match for the 9♥ and draws the 10♥; Rafy then has no match for it.
+	await startRound(
+		page,
+		backend,
+		dealDeck([cards('Ks Kd Qs 9c'), cards('Qc Ac 7d 8s Qd')], card('9h'), cards('10h 7c'))
+	);
+	await switchAccount(page, backend, gameURL, 'guest@example.com');
+	const hand = page.getByRole('list', { name: 'Your hand', exact: true });
+	const draw = page.getByRole('button', { name: 'Draw', exact: true });
+	await expect(draw).toBeInViewport({ ratio: 1 });
+	await expect(hand).toBeInViewport({ ratio: 1 });
+	// The rules stay folded during a Round and open from the top bar (#58).
+	await expect(page.getByRole('heading', { name: 'Table rules', exact: true })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Table rules', exact: true }).click();
+	const rules = page.getByRole('dialog', { name: 'Table rules', exact: true });
+	await expect(rules.getByText('Score cutoff', { exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(rules).toHaveCount(0);
+
+	await draw.click();
+	await hand.getByRole('button', { name: 'Select 10 of hearts', exact: true }).click();
+	const play = page.getByRole('button', { name: 'Play', exact: true });
+	await expect(play).toBeEnabled();
+	await expect(play).toBeInViewport({ ratio: 1 });
+	await expect(page.getByRole('button', { name: 'Clear', exact: true })).toBeInViewport({
+		ratio: 1
+	});
+	await expect(hand).toBeInViewport({ ratio: 1 });
+	expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight)).toBe(
+		true
+	);
+	await page.screenshot({ path: test.info().outputPath('reach-phone.png') });
+
+	await page.goto(`/uk${new URL(page.url()).search}`);
+	const ukHand = page.getByRole('list', { name: 'Ваші карти', exact: true });
+	const drawn = ukHand.getByRole('button', { name: 'Вибрати: 10, черви', exact: true });
+	await expect(drawn).toHaveAccessibleDescription('Ви щойно взяли цю карту. Покладіть її зараз.');
+	await expect(ukHand.getByText('Нова', { exact: true })).toBeVisible();
+	await expect(roundStatus(page)).toContainText('Покладіть взяту карту: 10, черви.');
+	await drawn.click();
+	await expect(page.getByRole('button', { name: 'Покласти', exact: true })).toBeInViewport({
+		ratio: 1
+	});
+	await expect(page.getByRole('button', { name: 'Скинути вибір', exact: true })).toBeInViewport({
+		ratio: 1
+	});
+	expect(await fitsWidth(page)).toBe(true);
+	await page.screenshot({ path: test.info().outputPath('reach-uk-phone.png') });
+
+	// Rafy's next turn has nothing to play, so Ukrainian Draw must fit as well.
+	await page.getByRole('button', { name: 'Покласти', exact: true }).click();
+	await expect(roundStatus(page)).toHaveText('Чекаємо на Rafy…');
+	await page.goto(gameURL);
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await page.goto(`/uk${new URL(gameURL).search}`);
+	await expect(page.getByRole('button', { name: 'Взяти карту', exact: true })).toBeInViewport({
+		ratio: 1
+	});
+	expect(await fitsWidth(page)).toBe(true);
+});
+
+test('players arrange a same-rank group, cover a 6, and confirm a Jack suit', async ({
 	page,
 	backend
 }) => {
 	// Eight sign-ins across two accounts; Firefox needs more than the default budget.
 	test.slow();
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
-	await page.getByRole('button', { name: 'New game', exact: true }).click();
-	await page.getByLabel('Game name').fill('Turn table');
-	await page.getByRole('button', { name: 'Create private game' }).click();
-	const invitation = await invitationLink(page);
-	const gameURL = page.url();
-	await switchAccount(page, backend, invitation, 'guest@example.com');
-	await page.getByRole('button', { name: 'Request a seat', exact: true }).click();
-	await switchAccount(page, backend, gameURL, 'host@example.com');
-	await page.getByRole('button', { name: 'Approve', exact: true }).click();
-	await reviewRules(page);
-	await switchAccount(page, backend, invitation, 'guest@example.com');
-	await reviewRules(page);
-	await switchAccount(page, backend, gameURL, 'host@example.com');
-	// The Host opens 9♥. The guest has no match and draws 10♥; then the Host has no match on it
-	// and draws 7♣, which cannot be played.
-	const deck = dealDeck(
-		[cards('Ks Kd Qs 9c'), cards('Qc Ac 7d 8s Qd')],
-		card('9h'),
-		cards('10h 7c')
+	const gameURL = await seatGuest(page, backend, 'Wild table');
+	// Rafy opens 9♥ and holds 6♠ and K♠; Mila holds 10♥ 10♠ and J♣.
+	await startRound(
+		page,
+		backend,
+		dealDeck([cards('6s Ks Kd 8c'), cards('10h 10s Jc 7d Qd')], card('9h'))
 	);
-	backend.scriptNextRound([...shuffleValues(orderedDeck, deck), choice(0, 2)]);
-	await page.getByRole('button', { name: 'Review and start', exact: true }).click();
-	await page.getByRole('button', { name: 'Start first round', exact: true }).click();
-	await expect(page.getByText('Current player: seat 2.', { exact: true })).toBeVisible();
-	const hand = page.getByRole('list', { name: 'Your hand', exact: true });
-	await expect(hand.getByRole('button', { disabled: false })).toHaveCount(0);
-
-	await switchAccount(page, backend, gameURL, 'guest@example.com');
-	await expect(page.getByRole('status').filter({ hasText: 'Your turn.' })).toBeVisible();
-	await page.getByRole('button', { name: 'Draw', exact: true }).click();
-	await expect(
-		page.getByRole('status').filter({ hasText: 'You drew the 10 of hearts. Play it now.' })
-	).toBeVisible();
-	await expect(page.getByText('Seat 2: 6 cards', { exact: false })).toBeVisible();
-	await expect(hand.getByRole('button', { disabled: false })).toHaveCount(1);
-	await page.reload();
-	// The feed survives the reload and shows how many cards moved, never which.
-	const recent = page.getByRole('list', { name: 'Recent moves', exact: true });
-	await expect(recent.getByRole('listitem')).toHaveText([
-		'Seat 2 drew 1.',
-		'Seat 1 started the round with the 9 of hearts on top.'
-	]);
-
-	// The Host learns that the drawn card must be played, but not which card it is.
-	await switchAccount(page, backend, gameURL, 'host@example.com');
-	await expect(
-		page.getByText('Seat 2 drew a playable card and must play it.', { exact: true })
-	).toBeVisible();
-	await expect(page.getByText('10 of hearts', { exact: false })).toHaveCount(0);
-	await expect(page.getByLabel('10 of hearts', { exact: false })).toHaveCount(0);
-
-	await switchAccount(page, backend, gameURL, 'guest@example.com');
-	await page.getByRole('button', { name: 'Select 10 of hearts', exact: true }).click();
-	await page.getByRole('button', { name: 'Play selected cards', exact: true }).click();
-	await expect(page.getByText('Current player: seat 1.', { exact: true })).toBeVisible();
-	await expect(page.getByRole('img', { name: '10 of hearts', exact: true })).toBeVisible();
-	await expect(page.getByText('Seat 2: 5 cards', { exact: false })).toBeVisible();
-	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-
-	await switchAccount(page, backend, gameURL, 'host@example.com');
-	await page.getByRole('button', { name: 'Draw', exact: true }).click();
-	await expect(page.getByText('Current player: seat 2.', { exact: true })).toBeVisible();
-	await expect(page.getByText('Seat 1: 5 cards', { exact: false })).toBeVisible();
-	await expect(hand.getByRole('button', { name: '7 of clubs', exact: true })).toBeDisabled();
-	await expect(recent.getByRole('listitem').first()).toHaveText('Seat 1 drew 1 and passed.');
-	await expect(recent.getByRole('listitem')).toHaveCount(4);
-	await page.screenshot({
-		path: test.info().outputPath('ordinary-turn-phone.png'),
-		fullPage: true
-	});
-	await page.goto(`/uk${new URL(page.url()).search}`);
-	await page.setViewportSize({ width: 320, height: 640 });
-	await expect(page.getByText('Зараз ходить гравець на місці 2.', { exact: true })).toBeVisible();
-	await expect(
-		page.getByRole('list', { name: 'Останні ходи', exact: true }).getByRole('listitem').first()
-	).toHaveText('Місце 1: узято з колоди 1 шт., хід передано.');
-	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-	await page.screenshot({
-		path: test.info().outputPath('ordinary-turn-uk-phone.png'),
-		fullPage: true
-	});
-});
-
-test('players arrange a same-rank group, cover a 6, and choose a Jack suit', async ({
-	page,
-	backend
-}) => {
-	// Six sign-ins across two accounts; Firefox needs more than the default budget.
-	test.slow();
-	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
-	await page.getByRole('button', { name: 'New game', exact: true }).click();
-	await page.getByLabel('Game name').fill('Wild table');
-	await page.getByRole('button', { name: 'Create private game' }).click();
-	const invitation = await invitationLink(page);
-	const gameURL = page.url();
-	await switchAccount(page, backend, invitation, 'guest@example.com');
-	await page.getByRole('button', { name: 'Request a seat', exact: true }).click();
-	await switchAccount(page, backend, gameURL, 'host@example.com');
-	await page.getByRole('button', { name: 'Approve', exact: true }).click();
-	await reviewRules(page);
-	await switchAccount(page, backend, invitation, 'guest@example.com');
-	await reviewRules(page);
-	await switchAccount(page, backend, gameURL, 'host@example.com');
-	// The Host opens 9♥ and holds 6♠ and K♠; the guest holds 10♥ 10♠ and J♣.
-	const deck = dealDeck([cards('6s Ks Kd 8c'), cards('10h 10s Jc 7d Qd')], card('9h'));
-	backend.scriptNextRound([...shuffleValues(orderedDeck, deck), choice(0, 2)]);
-	await page.getByRole('button', { name: 'Review and start', exact: true }).click();
-	await page.getByRole('button', { name: 'Start first round', exact: true }).click();
-	await expect(page.getByText('Current player: seat 2.', { exact: true })).toBeVisible();
+	await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
 
 	await switchAccount(page, backend, gameURL, 'guest@example.com');
 	const hand = page.getByRole('list', { name: 'Your hand', exact: true });
 	await expect(hand.getByRole('button', { name: '10 of spades', exact: true })).toBeDisabled();
 	await hand.getByRole('button', { name: 'Select 10 of hearts', exact: true }).click();
 	await hand.getByRole('button', { name: 'Select 10 of spades', exact: true }).click();
-	const group = page.getByRole('list', { name: 'Your play, first to last', exact: true });
-	await expect(group.getByRole('listitem')).toHaveText(['10 of hearts', '10 of spades']);
-	await page.getByRole('button', { name: 'Play selected cards', exact: true }).click();
+	await expect(roundStatus(page)).toHaveText(
+		'Ready to play. 10 of hearts → 10 of spades · the last card goes on top'
+	);
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(page.getByRole('img', { name: '10 of spades', exact: true })).toBeVisible();
-	await expect(page.getByText('Active suit: spades.', { exact: true })).toBeVisible();
+	await expect(page.getByText('Active suit: spades.', { exact: true })).toBeAttached();
 
 	await switchAccount(page, backend, gameURL, 'host@example.com');
 	await hand.getByRole('button', { name: 'Select 6 of spades', exact: true }).click();
-	await page.getByRole('button', { name: 'Play selected cards', exact: true }).click();
-	await expect(
-		page.getByRole('status').filter({ hasText: 'Cover the 6 with a spades card or another 6' })
-	).toBeVisible();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	// Rafy holds a spade, so drawing is not on offer (#56).
+	await expect(roundStatus(page)).toHaveText('Cover the 6 with a spades card or another 6.');
+	await expect(page.getByRole('button', { name: 'Draw', exact: true })).toHaveCount(0);
 	await expect(hand.getByRole('button', { disabled: false })).toHaveCount(1);
-	await hand.getByRole('button', { name: 'Select K of spades', exact: true }).click();
-	await page.getByRole('button', { name: 'Play selected cards', exact: true }).click();
-	await expect(page.getByText('Current player: seat 2.', { exact: true })).toBeVisible();
 
+	// While Rafy owes the cover, Mila sees whom the table waits for (#59).
+	await switchAccount(page, backend, gameURL, 'guest@example.com');
+	await expect(roundStatus(page)).toHaveText('Waiting for Rafy… Rafy must cover the 6.');
+
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await hand.getByRole('button', { name: 'Select K of spades', exact: true }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+
+	// A Jack's suit is chosen, can change, and commits only with Play (#57).
 	await switchAccount(page, backend, gameURL, 'guest@example.com');
 	await hand.getByRole('button', { name: 'Select J of clubs', exact: true }).click();
-	const picker = page.getByRole('group', { name: 'Choose the active suit', exact: true });
-	await page.screenshot({ path: test.info().outputPath('jack-suit-phone.png'), fullPage: true });
-	await picker.getByRole('button', { name: 'hearts', exact: true }).click();
-	await expect(page.getByText('Active suit: hearts.', { exact: true })).toBeVisible();
+	const play = page.getByRole('button', { name: 'Play', exact: true });
+	await expect(play).toBeDisabled();
+	await expect(roundStatus(page)).toContainText('Pick a suit for the Jack.');
+	const picker = page.getByRole('radiogroup', { name: 'Choose the active suit', exact: true });
+	await picker.getByRole('radio', { name: 'spades', exact: true }).click();
+	await expect(picker.getByRole('radio', { name: 'spades', exact: true })).toBeChecked();
+	await expect(page.getByRole('img', { name: '10 of spades', exact: true })).toHaveCount(0);
+	await picker.getByRole('radio', { name: 'diamonds', exact: true }).click();
+	// Arrow keys move the choice, as in any radio group.
+	await page.keyboard.press('ArrowRight');
+	const hearts = picker.getByRole('radio', { name: 'hearts', exact: true });
+	await expect(hearts).toBeChecked();
+	await expect(hearts).toBeFocused();
+	await expect(picker.getByRole('radio', { checked: true })).toHaveCount(1);
+	await page.screenshot({ path: test.info().outputPath('jack-suit-phone.png') });
+	await play.click();
+	await expect(page.getByText('Active suit: hearts.', { exact: true })).toBeAttached();
 	await expect(page.getByRole('img', { name: 'J of clubs', exact: true })).toBeVisible();
-	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+	expect(await fitsWidth(page)).toBe(true);
 	await page.goto(`/uk${new URL(page.url()).search}`);
 	await page.setViewportSize({ width: 320, height: 640 });
-	await expect(page.getByText('Активна масть: черви.', { exact: true })).toBeVisible();
-	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-	await page.screenshot({
-		path: test.info().outputPath('wild-turn-uk-phone.png'),
-		fullPage: true
-	});
+	await expect(page.getByText('Активна масть: черви.', { exact: true })).toBeAttached();
+	await expect(roundStatus(page)).toHaveText('Чекаємо на Rafy…');
+	expect(await fitsWidth(page)).toBe(true);
+	await page.screenshot({ path: test.info().outputPath('wild-turn-uk-phone.png') });
 });
 
 test('a stacked 8 effect waits on its target, who accepts the draw and is skipped', async ({
 	page,
 	backend
 }) => {
-	// Six sign-ins across two accounts; Firefox needs more than the default budget.
+	// Seven sign-ins across two accounts; Firefox needs more than the default budget.
 	test.slow();
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
-	await page.getByRole('button', { name: 'New game', exact: true }).click();
-	await page.getByLabel('Game name').fill('Draw effect table');
-	await page.getByRole('button', { name: 'Create private game' }).click();
-	const invitation = await invitationLink(page);
-	const gameURL = page.url();
-	await switchAccount(page, backend, invitation, 'guest@example.com');
-	await page.getByRole('button', { name: 'Request a seat', exact: true }).click();
-	await switchAccount(page, backend, gameURL, 'host@example.com');
-	await page.getByRole('button', { name: 'Approve', exact: true }).click();
-	await reviewRules(page);
-	await switchAccount(page, backend, invitation, 'guest@example.com');
-	await reviewRules(page);
-	await switchAccount(page, backend, gameURL, 'host@example.com');
-	// The Host opens 9♥; the guest stacks 8♥ 8♦, so the Host draws four and is skipped.
-	const deck = dealDeck([cards('10c 10d Ks Kd'), cards('8h 8d Qc Ac 7s')], card('9h'));
-	backend.scriptNextRound([...shuffleValues(orderedDeck, deck), choice(0, 2)]);
-	await page.getByRole('button', { name: 'Review and start', exact: true }).click();
-	await page.getByRole('button', { name: 'Start first round', exact: true }).click();
-	await expect(page.getByText('Current player: seat 2.', { exact: true })).toBeVisible();
+	const gameURL = await seatGuest(page, backend, 'Draw effect table');
+	// Rafy opens 9♥; Mila stacks 8♥ 8♦, so Rafy draws four and is skipped.
+	await startRound(
+		page,
+		backend,
+		dealDeck([cards('10c 10d Ks Kd'), cards('8h 8d Qc Ac 7s')], card('9h'))
+	);
 
 	await switchAccount(page, backend, gameURL, 'guest@example.com');
 	const hand = page.getByRole('list', { name: 'Your hand', exact: true });
 	await hand.getByRole('button', { name: 'Select 8 of hearts', exact: true }).click();
 	await hand.getByRole('button', { name: 'Select 8 of diamonds', exact: true }).click();
-	await page.getByRole('button', { name: 'Play selected cards', exact: true }).click();
-	await expect(
-		page.getByText('Seat 1 must draw 4 and miss this turn.', { exact: true })
-	).toBeVisible();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	// The table waits on the Pending effect's target (#59).
+	await expect(roundStatus(page)).toHaveText(
+		'Waiting for Rafy… Rafy must draw 4 cards and miss this turn.'
+	);
 	await expect(page.getByRole('button', { name: /^Accept/ })).toHaveCount(0);
+	await page.goto(`/uk${new URL(page.url()).search}`);
+	await expect(roundStatus(page)).toHaveText('Чекаємо на Rafy… Rafy бере 4 карти і пропускає хід.');
+	await page.goto(gameURL);
 
 	await switchAccount(page, backend, gameURL, 'host@example.com');
-	await expect(
-		page.getByRole('status').filter({ hasText: 'Draw 4 and miss this turn.' })
-	).toBeVisible();
+	await expect(roundStatus(page)).toHaveText('Draw 4 cards and miss this turn.');
 	await expect(hand.getByRole('button', { disabled: false })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Draw', exact: true })).toHaveCount(0);
-	await page.screenshot({ path: test.info().outputPath('draw-effect-phone.png'), fullPage: true });
+	await page.screenshot({ path: test.info().outputPath('draw-effect-phone.png') });
 	await page.goto(`/uk${new URL(page.url()).search}`);
 	await page.setViewportSize({ width: 320, height: 640 });
+	await expect(roundStatus(page)).toHaveText('Візьміть 4 карти і пропустіть хід.');
+	expect(await fitsWidth(page)).toBe(true);
+	await page.screenshot({ path: test.info().outputPath('draw-effect-uk-phone.png') });
+	await page.getByRole('button', { name: 'Прийняти й узяти 4 карти', exact: true }).click();
+	await expect(roundStatus(page)).toHaveText('Чекаємо на Mila…');
+	const mila = page
+		.getByRole('list', { name: 'Гравці', exact: true })
+		.getByRole('listitem')
+		.filter({ hasText: 'Mila' });
+	await expect(mila.getByText('3 карти', { exact: true })).toBeAttached();
+	await expect(page.getByText('8 карт', { exact: true })).toHaveCount(0);
+});
+
+test('a Bridge ends the round on the table, with the full breakdown in a sheet', async ({
+	page,
+	backend
+}) => {
+	test.slow();
+	await page.setViewportSize({ width: 390, height: 844 });
+	const gameURL = await seatGuest(page, backend, 'Bridge table');
+	// Mila holds all four 10s over the opening 9♥ and keeps the Q♦.
+	await startRound(
+		page,
+		backend,
+		dealDeck([cards('Ks Kd Qs 9c'), cards('10h 10c 10d 10s Qd')], card('9h'))
+	);
+
+	await switchAccount(page, backend, gameURL, 'guest@example.com');
+	const hand = page.getByRole('list', { name: 'Your hand', exact: true });
+	for (const suit of ['hearts', 'clubs', 'diamonds', 'spades'])
+		await hand.getByRole('button', { name: `Select 10 of ${suit}`, exact: true }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(roundStatus(page)).toHaveText('Mila declared Bridge. Round 1 is over.');
+	await expect(page.getByText('Mila wins round 1', { exact: true })).toBeVisible();
+	await expect(page.getByText('Waiting for the host to start the next round.')).toBeVisible();
+	await expect(hand).toHaveCount(0);
+	await page.screenshot({ path: test.info().outputPath('bridge-phone.png') });
+	await page.getByRole('button', { name: 'Full breakdown', exact: true }).click();
+	const breakdown = page.getByRole('dialog', { name: 'Round 1 breakdown', exact: true });
+	const rows = breakdown
+		.getByRole('list', { name: 'Full breakdown', exact: true })
+		.locator(':scope > li');
+	// The winner comes first, then the others by points.
+	await expect(rows).toHaveCount(2);
+	await expect(rows.first()).toContainText('Mila · You');
+	await expect(rows.first().getByLabel('Won the round', { exact: true })).toBeVisible();
+	await expect(rows.nth(1)).toContainText('Rafy');
+	await expect(breakdown).toBeInViewport({ ratio: 1 });
+	await page.screenshot({ path: test.info().outputPath('bridge-breakdown-phone.png') });
+	await page.keyboard.press('Escape');
+
+	// Desktop keeps players, the table and recent moves in three columns.
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await expect(page.getByRole('heading', { name: 'Recent moves', exact: true })).toBeVisible();
 	await expect(
-		page.getByRole('status').filter({ hasText: 'Візьміть з колоди 4 шт. і пропустіть хід.' })
-	).toBeVisible();
-	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-	await page.screenshot({
-		path: test.info().outputPath('draw-effect-uk-phone.png'),
-		fullPage: true
-	});
-	await page.getByRole('button', { name: 'Прийняти й узяти 4 шт.', exact: true }).click();
-	await expect(page.getByText('Зараз ходить гравець на місці 2.', { exact: true })).toBeVisible();
-	await expect(page.getByText('Місце 1: 8 карт', { exact: false })).toBeVisible();
-	await expect(page.getByRole('status').filter({ hasText: 'Візьміть з колоди' })).toHaveCount(0);
+		page.getByRole('list', { name: 'Recent moves', exact: true }).getByRole('listitem')
+	).toHaveCount(2);
+	await expect(page.getByRole('region', { name: 'Table controls', exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Table rules', exact: true })).toHaveCount(0);
+	expect(await fitsWidth(page)).toBe(true);
+	await page.screenshot({ path: test.info().outputPath('bridge-desktop.png') });
+	await page.getByRole('button', { name: 'Start next round', exact: true }).click();
+	await expect(page.getByText('Round 2 · Score cutoff 200', { exact: true })).toBeVisible();
 });
 
 test('the Host is warned before removing a player, and the sole remaining player wins by forfeit', async ({
@@ -1190,34 +1350,26 @@ test('the Host is warned before removing a player, and the sole remaining player
 }) => {
 	test.slow();
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
-	await page.getByRole('button', { name: 'New game', exact: true }).click();
-	await page.getByLabel('Game name').fill('Interrupted table');
-	await page.getByRole('button', { name: 'Create private game' }).click();
-	const invitation = await invitationLink(page);
-	const gameURL = page.url();
-	await switchAccount(page, backend, invitation, 'guest@example.com');
-	await page.getByRole('button', { name: 'Request a seat', exact: true }).click();
-	await switchAccount(page, backend, gameURL, 'host@example.com');
-	await page.getByRole('button', { name: 'Approve', exact: true }).click();
-	await reviewRules(page);
-	await switchAccount(page, backend, invitation, 'guest@example.com');
-	await reviewRules(page);
-	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await seatGuest(page, backend, 'Interrupted table');
 	await page.getByRole('button', { name: 'Review and start', exact: true }).click();
 	await page.getByRole('button', { name: 'Start first round', exact: true }).click();
+	await page.getByRole('button', { name: 'Game menu', exact: true }).click();
 	const controls = page.getByRole('region', { name: 'Table controls', exact: true });
-	await controls.getByRole('button', { name: 'Remove seat 2', exact: true }).click();
+	await controls.getByRole('button', { name: 'Remove Mila', exact: true }).click();
 	await expect(
 		controls.getByRole('status').filter({ hasText: 'they win by forfeit and the game ends' })
 	).toBeVisible();
 	await controls.getByRole('button', { name: 'Confirm', exact: true }).click();
-	await expect(page.getByText('Seat 1 wins by forfeit.', { exact: true })).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(roundStatus(page)).toHaveText('Final ranking The game is over.');
+	await expect(page.getByText('Rafy wins by forfeit.', { exact: true })).toBeVisible();
 	await expect(
-		page.getByText('Seat 2 · removed in round 1, unranked', { exact: true })
+		page.getByText('Mila · removed in round 1, unranked', { exact: true })
 	).toBeVisible();
-	await expect(page.getByText('This round was stopped, so it scores no points.')).toBeVisible();
+	await page.getByRole('button', { name: 'Full breakdown', exact: true }).click();
+	await expect(
+		page.getByRole('dialog', { name: 'Round 1 breakdown', exact: true }).getByRole('listitem')
+	).not.toHaveCount(0);
 });
 
 test('an update waits while any tab has a live Round or an unresolved move', async ({
@@ -1288,7 +1440,7 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 	);
 	resume();
 	await expect(
-		page.getByRole('status').filter({ hasText: 'You drew the 10 of hearts. Play it now.' })
+		page.getByRole('status').filter({ hasText: 'Play the 10 of hearts you drew.' })
 	).toBeVisible();
 	await reload.click();
 	await expect(other.getByRole('alert')).toHaveText(
@@ -1300,7 +1452,7 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 	// A move sent before leaving the table still blocks the update until it goes through.
 	const resumePlay = backend.pauseNextMutation('rounds:play');
 	await page.getByRole('button', { name: 'Select 10 of hearts', exact: true }).click();
-	await page.getByRole('button', { name: 'Play selected cards', exact: true }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await page.getByRole('link', { name: 'Your games', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Update table' })).toHaveCount(0);
 	await reload.click();

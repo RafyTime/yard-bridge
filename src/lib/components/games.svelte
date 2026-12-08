@@ -14,8 +14,6 @@
 	import { mockSeatCount, mockSeatLimit } from '#lib/mocks/players.js';
 	import Invitations from './invitations.svelte';
 	import GameLobby from './game-lobby.svelte';
-	import GameRules from './game-rules.svelte';
-	import GameRound from './game-round.svelte';
 	const invitationToken = $derived(page.url.searchParams.get('invite'));
 	const client = useConvexClient();
 	const games = useQuery(api.games.list, {});
@@ -68,11 +66,10 @@
 			<p class="text-sm text-muted-foreground">
 				{game.data.isHost ? m.games_host() : m.games_seated()}
 			</p>
+			<!-- A Game past its lobby opens as the Round table, which the page shows in place of this. -->
 			{#if game.data.status === 'lobby'}
 				{#key game.data.id}<GameLobby game={game.data} />{/key}
-			{:else}<GameRound game={game.data} />{#key game.data.id}<GameRules
-						game={game.data}
-					/>{/key}{/if}
+			{/if}
 		{:else}<p role="status">{m.games_loading()}</p>{/if}
 	{:else}
 		<div class="flex flex-wrap items-center justify-between gap-3">
