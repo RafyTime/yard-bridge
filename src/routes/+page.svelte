@@ -4,12 +4,16 @@
 	import Games from '#lib/components/games.svelte';
 	import AppBar from '#lib/components/app-bar.svelte';
 	import SignIn from '#lib/components/sign-in.svelte';
+	import UpdateAction from '#lib/components/update-action.svelte';
+	import { updates } from '#lib/updates.svelte.js';
 	import { useAuth } from '@mmailaender/convex-auth-svelte/svelte';
 	import { useQuery } from 'convex-svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { api } from '../convex/_generated/api';
 
 	const auth = useAuth();
+	// The sign-in card stays up after verification while it offers installation.
+	let offering = $state(false);
 	const viewer = useQuery(api.players.viewer, () => (auth.isAuthenticated ? {} : 'skip'));
 </script>
 
@@ -26,6 +30,12 @@
 				viewer={auth.isAuthenticated ? (viewer.data ?? null) : null}
 			/>
 		</div>
+		<!-- A quiet notice away from live play; the app menu always offers the update. -->
+		{#if updates.ready && !updates.playing}
+			<aside class="w-full max-w-lg rounded-xl border p-4" aria-label={m.update_title()}>
+				<UpdateAction />
+			</aside>
+		{/if}
 		<section
 			class="flex w-full max-w-lg flex-col gap-6"
 			class:pb-52={auth.isAuthenticated && page.url.searchParams.has('game')}
@@ -35,9 +45,10 @@
 			<h1 id="welcome-heading" class="sr-only">
 				{m.auth_welcome()}
 			</h1>
-			{#if auth.isLoading}
+			<!-- One branch keeps the same sign-in card mounted from email to install offer. -->
+			{#if auth.isLoading && !offering}
 				<p role="status">{m.auth_loading()}</p>
-			{:else if auth.isAuthenticated}
+			{:else if auth.isAuthenticated && !offering}
 				{#if viewer.error}
 					<p role="alert">{m.auth_identity_error()}</p>
 				{:else if viewer.data}
@@ -47,7 +58,7 @@
 					<p role="status">{m.auth_loading()}</p>
 				{/if}
 			{:else}
-				<SignIn />
+				<SignIn bind:offering />
 			{/if}
 		</section>
 	</main>

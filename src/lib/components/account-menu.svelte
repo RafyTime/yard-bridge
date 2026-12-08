@@ -24,8 +24,12 @@
 		type UsernameError
 	} from '../../convex/profiles';
 	import { cn } from '#lib/utils.js';
+	import { install } from '#lib/install.svelte.js';
+	import { updates } from '#lib/updates.svelte.js';
 	import AvatarComposer from './avatar-composer.svelte';
+	import InstallGuide from '#lib/components/install-guide.svelte';
 	import PlayerAvatar from './player-avatar.svelte';
+	import UpdateAction from '#lib/components/update-action.svelte';
 
 	let {
 		signedIn,
@@ -239,6 +243,32 @@
 				{/each}
 			</ToggleGroup.Root>
 		</Field.FieldSet>
+		<Field.FieldSet>
+			<Field.FieldLegend class="text-sm">{m.update_title()}</Field.FieldLegend>
+			{#if updates.ready}<UpdateAction />
+			{:else}
+				<Button
+					variant="outline"
+					class="min-h-11"
+					onclick={() => updates.checkNow()}
+					disabled={updates.checkResult === 'checking'}
+					>{updates.checkResult === 'checking' ? m.update_checking() : m.update_check()}</Button
+				>
+				{#if updates.checkResult === 'current'}<p role="status">{m.update_current()}</p>
+				{:else if updates.checkResult === 'downloading'}<p role="status">
+						{m.update_downloading()}
+					</p>
+				{:else if updates.checkResult === 'failed'}<p role="alert" class="text-destructive">
+						{m.update_failed()}
+					</p>{/if}
+			{/if}
+		</Field.FieldSet>
+		{#if !install.installed}
+			<Field.FieldSet>
+				<Field.FieldLegend class="text-sm">{m.install_title()}</Field.FieldLegend>
+				<InstallGuide />
+			</Field.FieldSet>
+		{/if}
 		{#if signedIn}
 			<Separator />
 			<div class="flex flex-col gap-2">

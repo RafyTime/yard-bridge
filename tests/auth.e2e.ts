@@ -1,5 +1,6 @@
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { authBackend } from './fixtures/auth-backend';
+import { nextBuildHtml, test as base } from './fixtures/next-build';
 import {
 	card,
 	cards,
@@ -64,8 +65,15 @@ async function reviewRules(page: Page) {
 type Backend = Awaited<ReturnType<typeof authBackend>>;
 
 // Submits the email from its focused field: under CI load, Firefox has dropped a pointer click on
-// a just-mounted sign-in form. A complete code submits itself.
-async function signInAs(page: Page, backend: Backend, email: string) {
+// a just-mounted sign-in form. A complete code submits itself. By default this is the browser's
+// first sign-in, which ends on the install offer sharing the signed-in heading; pass
+// `installOffer: false` where the offer is already declined or the app is installed.
+async function signInAs(
+	page: Page,
+	backend: Backend,
+	email: string,
+	{ installOffer = true }: { installOffer?: boolean } = {}
+) {
 	const emailField = page.getByLabel('Email address');
 	await emailField.fill(email);
 	await emailField.press('Enter');
@@ -74,13 +82,25 @@ async function signInAs(page: Page, backend: Backend, email: string) {
 	await expect(codeField).toBeVisible();
 	await codeField.fill(backend.code);
 	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
+	const skip = page.getByRole('button', { name: 'Continue to Games', exact: true });
+	if (installOffer) await skip.click();
+	await expect(skip).toHaveCount(0);
+}
+
+// Holds back the browser's own install prompt so each test chooses the install route it sees.
+async function blockNativeInstallPrompt(page: Page) {
+	await page.addInitScript(() =>
+		window.addEventListener('beforeinstallprompt', (event) => {
+			if (event.isTrusted) event.stopImmediatePropagation();
+		})
+	);
 }
 
 // Hands the browser to another account at `url`, as a second player on the same device would.
 async function switchAccount(page: Page, backend: Backend, url: string, email: string) {
 	await signOut(page);
 	await page.goto(url);
-	await signInAs(page, backend, email);
+	await signInAs(page, backend, email, { installOffer: false });
 }
 
 // Opens the current Game's invitation sheet and returns its link.
@@ -249,6 +269,113 @@ test('delivery failure stays on the email form and Ukrainian fits a narrow phone
 	);
 	await expect(page.getByLabel('Електронна пошта')).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('a first sign-in offers installation once and the app menu keeps the guidance', async ({
+	page,
+	backend
+}, testInfo) => {
+	await blockNativeInstallPrompt(page);
+	// Without a native prompt, each platform gets its own manual route or a mobile suggestion.
+	const guidance =
+		{
+			chromium: 'choose Install',
+			'iphone-auth': 'Add to Home Screen',
+			'pixel-auth': 'Install app or Add to Home screen'
+		}[testInfo.project.name] ?? 'open Yard Bridge on your phone';
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/');
+	await expect(page.getByText('Step 1 of 3', { exact: true })).toBeVisible();
+	await page.getByLabel('Email address').fill('leo@example.com');
+	await page.getByLabel('Email address').press('Enter');
+	await expect(page.getByText('Step 2 of 3', { exact: true })).toBeVisible();
+	await page.getByLabel('Sign-in code').fill(backend.code);
+	await expect(page.getByText('Step 3 of 3', { exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
+	await expect(page.getByText(guidance)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'New game', exact: true })).toHaveCount(0);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+	await page.getByRole('button', { name: 'Continue to Games', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'New game', exact: true })).toBeVisible();
+
+	const account = await openAccount(page);
+	await expect(account.getByText(guidance)).toBeVisible();
+	await page.keyboard.press('Escape');
+	await signOut(page);
+	await expect(page.getByText('Step 1 of 2', { exact: true })).toBeVisible();
+	await page.getByLabel('Email address').fill('leo@example.com');
+	await page.getByLabel('Email address').press('Enter');
+	await expect(page.getByLabel('Sign-in code')).toBeVisible();
+	await page.getByLabel('Sign-in code').fill(backend.code);
+	await expect(page.getByRole('button', { name: 'New game', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Continue to Games', exact: true })).toHaveCount(0);
+});
+
+test('a declined native install prompt leads to Games and is not offered again in Ukrainian', async ({
+	page,
+	backend
+}) => {
+	await blockNativeInstallPrompt(page);
+	await page.setViewportSize({ width: 320, height: 640 });
+	await page.goto('/uk');
+	await page.getByLabel('Електронна пошта').fill('leo@example.com');
+	await page.getByLabel('Електронна пошта').press('Enter');
+	await expect(page.getByLabel('Код для входу')).toBeVisible();
+	// Stand in for the browser's install prompt, once the app is running; the player declines it.
+	await page.evaluate(() => {
+		const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+			prompt: async () => {
+				document.documentElement.dataset.installPrompted = 'true';
+			},
+			userChoice: Promise.resolve({ outcome: 'dismissed' })
+		});
+		window.dispatchEvent(event);
+	});
+	await page.getByLabel('Код для входу').fill(backend.code);
+	await expect(page.getByText('Крок 3 з 3', { exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Ви увійшли', exact: true })).toBeFocused();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+	await page.getByRole('button', { name: 'Встановити Yard Bridge', exact: true }).click();
+	await expect(page.locator('html')).toHaveAttribute('data-install-prompted', 'true');
+	await expect(page.getByRole('button', { name: 'Нова гра', exact: true })).toBeVisible();
+
+	await page.reload();
+	await expect(page.getByRole('button', { name: 'Нова гра', exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Обліковий запис і налаштування', exact: true }).click();
+	await page.getByRole('button', { name: 'Вийти', exact: true }).click();
+	await expect(page.getByText('Крок 1 з 2', { exact: true })).toBeVisible();
+});
+
+test('the installed app signs in straight to Games without install offers', async ({
+	page,
+	backend
+}) => {
+	// iOS marks a Home Screen launch this way; other browsers report a standalone display mode.
+	await page.addInitScript(() =>
+		Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true })
+	);
+	await page.goto('/');
+	await expect(page.getByText('Step 1 of 2', { exact: true })).toBeVisible();
+	await signInAs(page, backend, 'leo@example.com', { installOffer: false });
+	await expect(page.getByRole('button', { name: 'New game', exact: true })).toBeVisible();
+	const account = await openAccount(page);
+	await expect(account.getByText('Install the app')).toHaveCount(0);
+});
+
+test('continuing past the install offer in one tab stops it in tabs already open', async ({
+	page,
+	context,
+	backend
+}) => {
+	await page.goto('/');
+	const other = await context.newPage();
+	await other.goto('/');
+	await expect(other.getByLabel('Email address')).toBeVisible();
+	await signInAs(page, backend, 'leo@example.com');
+	await signOut(page);
+	await expect(other.getByLabel('Email address')).toBeVisible();
+	await signInAs(other, backend, 'leo@example.com', { installOffer: false });
+	await expect(other.getByRole('button', { name: 'New game', exact: true })).toBeVisible();
 });
 
 test('language and appearance apply immediately and survive a reload', async ({
@@ -1091,4 +1218,110 @@ test('the Host is warned before removing a player, and the sole remaining player
 		page.getByText('Seat 2 · removed in round 1, unranked', { exact: true })
 	).toBeVisible();
 	await expect(page.getByText('This round was stopped, so it scores no points.')).toBeVisible();
+});
+
+test('an update waits while any tab has a live Round or an unresolved move', async ({
+	page,
+	context,
+	backend,
+	deployment
+}) => {
+	test.skip(test.info().project.name !== 'chromium', 'Updates are verified in desktop Chromium.');
+	test.slow();
+	await page.goto(deployment.url('/'));
+	await signInAs(page, backend, 'host@example.com');
+	await page.getByRole('button', { name: 'New game', exact: true }).click();
+	await page.getByLabel('Game name').fill('Update table');
+	await page.getByRole('button', { name: 'Create private game' }).click();
+	const invitation = await invitationLink(page);
+	const gameURL = page.url();
+	await switchAccount(page, backend, invitation, 'guest@example.com');
+	await page.getByRole('button', { name: 'Request a seat', exact: true }).click();
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await page.getByRole('button', { name: 'Approve', exact: true }).click();
+	await reviewRules(page);
+	await switchAccount(page, backend, invitation, 'guest@example.com');
+	await reviewRules(page);
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	// The guest opens with no match for the 9♥ and draws the 10♥.
+	const deck = dealDeck([cards('Ks Kd Qs 9c'), cards('Qc Ac 7d 8s Qd')], card('9h'), cards('10h'));
+	backend.scriptNextRound([...shuffleValues(orderedDeck, deck), choice(0, 2)]);
+	await page.getByRole('button', { name: 'Review and start', exact: true }).click();
+	// While a tab hands off an update it holds the play gate exclusively; a command waits for it.
+	await page.evaluate(
+		() =>
+			new Promise<void>((taken) => {
+				void navigator.locks.request('yard-bridge:play', () => {
+					taken();
+					return new Promise<void>((release) => Object.assign(window, { releaseGate: release }));
+				});
+			})
+	);
+	await page.getByRole('button', { name: 'Start first round', exact: true }).click();
+	await expect
+		.poll(() =>
+			page.evaluate(async () =>
+				(await navigator.locks.query()).pending?.some((lock) => lock.name === 'yard-bridge:play')
+			)
+		)
+		.toBe(true);
+	await backend.settled();
+	expect(backend.mutationCalls('rounds:start')).toBe(0);
+	await page.evaluate(() => (window as Window & { releaseGate?: () => void }).releaseGate?.());
+	await expect(page.getByRole('button', { name: 'Please wait…', exact: true })).toHaveCount(0);
+	await switchAccount(page, backend, gameURL, 'guest@example.com');
+	await expect(page.getByRole('status').filter({ hasText: 'Your turn.' })).toBeVisible();
+
+	deployment.release();
+	// A tab launched now finds the new build; the Round table keeps its notice out of the way.
+	const other = await context.newPage();
+	await other.goto(deployment.url('/'));
+	const reload = other.getByRole('button', { name: 'Reload to update', exact: true });
+	await expect(reload).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Reload to update', exact: true })).toHaveCount(0);
+
+	const resume = backend.pauseNextMutation('rounds:draw');
+	await page.getByRole('button', { name: 'Draw', exact: true }).click();
+	await reload.click();
+	await expect(other.getByRole('alert')).toHaveText(
+		'A move is still waiting for confirmation. Try again once it goes through.'
+	);
+	resume();
+	await expect(
+		page.getByRole('status').filter({ hasText: 'You drew the 10 of hearts. Play it now.' })
+	).toBeVisible();
+	await reload.click();
+	await expect(other.getByRole('alert')).toHaveText(
+		'A round is in play in an open Yard Bridge tab. Try again once it ends or that tab leaves the table.'
+	);
+	await expect(nextBuildHtml(page)).toHaveCount(0);
+	await expect(nextBuildHtml(other)).toHaveCount(0);
+
+	// A move sent before leaving the table still blocks the update until it goes through.
+	const resumePlay = backend.pauseNextMutation('rounds:play');
+	await page.getByRole('button', { name: 'Select 10 of hearts', exact: true }).click();
+	await page.getByRole('button', { name: 'Play selected cards', exact: true }).click();
+	await page.getByRole('link', { name: 'Your games', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Update table' })).toHaveCount(0);
+	await reload.click();
+	await expect(other.getByRole('alert')).toHaveText(
+		'A move is still waiting for confirmation. Try again once it goes through.'
+	);
+	await expect(nextBuildHtml(page)).toHaveCount(0);
+	resumePlay();
+	// The resolved move hands this tab its update notice back.
+	await expect(page.getByRole('button', { name: 'Reload to update', exact: true })).toBeVisible();
+
+	// Once the table is closed and the move resolved, a fresh tap updates both tabs where they are.
+	const gamesURL = page.url();
+	// The lock manager frees the released hold asynchronously, after the notice reappears.
+	await expect
+		.poll(() => other.evaluate(async () => (await navigator.locks.query()).held?.length ?? 0))
+		.toBe(0);
+	await reload.click();
+	// Under full-suite load the takeover can outlast the default timeout; the app allows it 10s.
+	await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 15_000 });
+	await expect(nextBuildHtml(page)).toHaveCount(1);
+	expect(page.url()).toBe(gamesURL);
+	await expect(page.getByRole('link', { name: /Update table/ })).toBeVisible();
 });
