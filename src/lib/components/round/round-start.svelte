@@ -19,7 +19,8 @@
 			await updates.holdDuring('unresolved-move', () =>
 				client.mutation(api.rounds.start, { gameId: game.id, expectedGameVersion: game.version })
 			);
-		} catch {
+		} catch (failure) {
+			console.error('Starting the first Round failed', failure);
 			error = true;
 		} finally {
 			pending = false;

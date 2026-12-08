@@ -7,7 +7,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { cardKey, sameCard, type Card } from '../../../convex/cards';
 	import { handCard, layoutHand, rowOffset } from '../../round/hand-layout';
-	import { arrive, reflow, send } from '../../round/motion';
+	import { cardLabel } from '../../round/copy';
+	import { appear, arrive, reflow, send } from '../../round/motion';
 	import PlayingCard from './playing-card.svelte';
 
 	let {
@@ -17,7 +18,6 @@
 		isTurn,
 		disabled,
 		selectable,
-		label,
 		from,
 		ontoggle
 	}: {
@@ -29,7 +29,6 @@
 		isTurn: boolean;
 		disabled: boolean;
 		selectable: (card: Card) => boolean;
-		label: (card: Card) => string;
 		/** Where newly drawn cards come from. */
 		from: () => Element | null | undefined;
 		ontoggle: (card: Card) => void;
@@ -72,7 +71,7 @@
 					'relative block rounded-xl transition-transform duration-200 outline-none focus-visible:ring-3 focus-visible:ring-ring/60 motion-reduce:transition-none',
 					order ? '-translate-y-4' : canPick && isTurn && '-translate-y-1'
 				)}
-				aria-label={canPick ? m.round_select_card({ card: label(card) }) : label(card)}
+				aria-label={canPick ? m.round_select_card({ card: cardLabel(card) }) : cardLabel(card)}
 				aria-pressed={canPick ? order > 0 : undefined}
 				aria-describedby={marked ? 'drawn-note' : undefined}
 				disabled={!canPick || disabled}
@@ -90,6 +89,7 @@
 				/>
 				{#if marked}<span
 						aria-hidden="true"
+						transition:appear
 						class={cn(
 							'absolute rounded-full bg-amber-400 px-1.5 text-[10px] leading-4 font-bold whitespace-nowrap text-amber-950',
 							overlapping ? '-top-5 left-0' : '-top-2 left-1/2 -translate-x-1/2'
@@ -97,6 +97,7 @@
 					>{/if}
 				{#if order}<span
 						aria-hidden="true"
+						transition:appear
 						class={cn(
 							'absolute grid size-5 place-items-center rounded-full bg-sky-500 text-[11px] font-bold text-white',
 							overlapping ? '-top-2.5 -left-1.5' : '-top-2 -right-2'

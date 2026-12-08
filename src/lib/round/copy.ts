@@ -9,7 +9,23 @@ import { getLocale } from '#lib/paraglide/runtime.js';
 export type Game = FunctionReturnType<typeof api.games.view>;
 export type Round = FunctionReturnType<typeof api.rounds.view>;
 export type Move = Round['recentMoves'][number];
-type SeatId = Game['seats'][number]['id'];
+export type Seat = Game['seats'][number];
+export type SeatId = Seat['id'];
+type Result = NonNullable<Round['result']>;
+
+// Every Seat a Round or its events mention belongs to the Game, so a miss is a bug worth surfacing.
+export function seatOf(game: Game, id: SeatId) {
+	const seat = game.seats.find((item) => item.id === id);
+	if (!seat) throw new Error(`Seat ${id} is not in Game ${game.id}`);
+	return seat;
+}
+
+/** The Seat that won a Round by emptying their hand or declaring Bridge, if any. */
+export const winnerOf = ({ ending }: Result) =>
+	ending.kind === 'bridge' || ending.kind === 'emptyHand' ? ending.seatId : null;
+
+/** Round points with their sign, such as "+20", "0" or "-40". */
+export const signedPoints = (points: number) => (points > 0 ? `+${points}` : String(points));
 
 export const suitName = (suit: Suit) =>
 	({
@@ -25,7 +41,8 @@ export const cardCount = (count: number) => m.round_cards({ count });
 const taken = (count: number) => m.round_cards_taken({ count });
 
 // One line per public event; a new event kind fails to compile here until it is described.
-export function describeMove({ seatId, event }: Move, nameOf: (id: SeatId) => string) {
+export function describeMove(game: Game, { seatId, event }: Move) {
+	const nameOf = (id: SeatId) => seatOf(game, id).username;
 	const name = nameOf(seatId);
 	switch (event.kind) {
 		case 'start':
@@ -77,21 +94,42 @@ export type Status = {
 	tone: 'act' | 'alert' | 'wait' | 'done';
 };
 
-// What the viewer should know right now, while the Round is in play.
-export function statusOf(
-	table: Round,
-	{
-		viewerSeatId,
-		nameOf,
-		chosen,
-		jackSuit
-	}: {
-		viewerSeatId: SeatId;
-		nameOf: (id: SeatId) => string;
-		chosen: readonly Card[];
-		jackSuit: Suit | null;
+type Selection = { chosen: readonly Card[]; jackSuit: Suit | null };
+
+// What the viewer should know right now: the Game's or Round's outcome, or whose turn it is.
+export function statusOf(game: Game, table: Round, selection: Selection): Status {
+	const own = (title: string, detail?: string): Status => ({
+		seatId: game.viewerSeatId,
+		title,
+		detail,
+		tone: 'done'
+	});
+	if (game.status === 'finished') return own(m.game_over_title(), m.game_over_hint());
+	if (game.status === 'abandoned') return own(m.game_abandoned_title(), m.game_abandoned_hint());
+	const { result } = table;
+	if (result) {
+		const { ending } = result;
+		if (ending.kind === 'stopped')
+			return own(m.round_result_stopped_title(), m.round_result_stopped());
+		if (ending.kind === 'exhausted')
+			return own(m.round_result_exhausted_title(), m.round_result_exhausted());
+		const name = seatOf(game, ending.seatId).username;
+		const title =
+			ending.kind === 'bridge' ? m.round_result_bridge({ name }) : m.round_result_empty({ name });
+		return { ...own(title, m.round_over({ number: table.number })), seatId: ending.seatId };
 	}
-): Status {
+	const status = turnStatus(game, table, selection);
+	// A player out of the Game still follows the table.
+	const viewer = seatOf(game, game.viewerSeatId);
+	if (viewer.removedInRound !== null) return { ...status, detail: m.round_removed() };
+	if (viewer.eliminatedInRound !== null) return { ...status, detail: m.round_eliminated() };
+	return status;
+}
+
+// Whose turn it is and what they owe, from the viewer's side, while the Round is in play.
+function turnStatus(game: Game, table: Round, { chosen, jackSuit }: Selection): Status {
+	const viewerSeatId = game.viewerSeatId;
+	const nameOf = (id: SeatId) => seatOf(game, id).username;
 	const current = table.currentSeatId;
 	if (current !== viewerSeatId) {
 		const name = nameOf(current);

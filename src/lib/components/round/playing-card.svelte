@@ -1,23 +1,9 @@
-<script lang="ts" module>
-	import { Clubs02Icon, DiamondIcon, HeartIcon, SpadesIcon } from '@hugeicons/core-free-icons';
-	import type { Suit } from '../../../convex/cards';
-
-	const shapes = {
-		spades: SpadesIcon,
-		clubs: Clubs02Icon,
-		hearts: HeartIcon,
-		diamonds: DiamondIcon
-	} satisfies Record<Suit, unknown>;
-	/** The filled Hugeicons outline for a suit, inlined so it renders without the icon component. */
-	export const suitPath = (suit: Suit) => String(shapes[suit][0][1].d);
-	export const isRed = (suit: Suit) => suit === 'hearts' || suit === 'diamonds';
-</script>
-
 <script lang="ts">
 	// A card face or back, always decorative: callers name it, for example on the button around it.
 	// Rank and suit sit on the left edge, so a card stays readable under heavy overlap.
 	import { cn } from '#lib/utils.js';
 	import type { Card } from '../../../convex/cards';
+	import SuitIcon, { suitColor } from './suit-icon.svelte';
 
 	let {
 		card,
@@ -45,18 +31,6 @@
 	};
 </script>
 
-{#snippet suit(card: Card, className: string)}
-	<svg viewBox="0 0 24 24" class={className} aria-hidden="true"
-		><path
-			d={suitPath(card.suit)}
-			fill="currentColor"
-			stroke="currentColor"
-			stroke-width="1.5"
-			stroke-linejoin="round"
-		/></svg
-	>
-{/snippet}
-
 <div
 	aria-hidden="true"
 	class={cn(
@@ -65,7 +39,7 @@
 		card
 			? dim
 				? 'bg-stone-400 text-stone-700 dark:bg-stone-600 dark:text-stone-800'
-				: cn('bg-white', isRed(card.suit) ? 'text-[#e5534b]' : 'text-stone-900')
+				: cn('bg-white', suitColor(card.suit))
 			: 'bg-[repeating-linear-gradient(45deg,#2f4a6d_0_4px,#36557c_4px_8px)] ring-[1.5px] ring-white ring-inset',
 		className
 	)}
@@ -73,8 +47,8 @@
 	{#if card}
 		<span
 			class="absolute top-[7%] left-[13%] flex flex-col items-start gap-[0.12em] leading-none font-medium tracking-tight"
-			>{card.rank}{#if corner}{@render suit(card, 'size-[0.55em]')}{/if}</span
+			>{card.rank}{#if corner}<SuitIcon suit={card.suit} class="size-[0.55em]" />{/if}</span
 		>
-		{@render suit(card, 'absolute bottom-[9%] left-[11%] size-[0.8em]')}
+		<SuitIcon suit={card.suit} class="absolute bottom-[9%] left-[11%] size-[0.8em]" />
 	{/if}
 </div>

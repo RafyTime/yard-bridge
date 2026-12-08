@@ -41,8 +41,8 @@
 	<MobileLobbyPrototype />
 {:else if table}
 	<!-- Keyed, so another Game's table starts with fresh selections and animations. -->
-	<h2 class="sr-only">{m.auth_signed_in()}</h2>
 	{#key table.id}<RoundTable game={table} {account} />{/key}
+	<h2 class="sr-only">{m.auth_signed_in()}</h2>
 {:else}
 	<main class="flex min-h-svh flex-col items-center gap-6 px-5 py-4">
 		<div class="w-full max-w-lg">
