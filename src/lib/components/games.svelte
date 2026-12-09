@@ -27,6 +27,8 @@
 	const game = useQuery(api.games.view, () => (gameId ? { gameId } : 'skip'));
 	let name = $state('');
 	let creating = $state(false);
+	// A form opened before the connection dropped waits, hidden, until it returns.
+	const showForm = $derived(creating && !offline.readOnly);
 	let pending = $state(false);
 	let error = $state(false);
 	async function create(event: SubmitEvent) {
@@ -81,12 +83,10 @@
 	{:else}
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<h2 id="games-heading" class="text-2xl font-semibold">
-				{creating && !offline.readOnly ? m.games_create() : m.games_title()}
+				{showForm ? m.games_create() : m.games_title()}
 			</h2>
-			{#if creating && !offline.readOnly}<Button
-					class="min-h-11"
-					variant="ghost"
-					onclick={() => (creating = false)}>{m.ui_cancel()}</Button
+			{#if showForm}<Button class="min-h-11" variant="ghost" onclick={() => (creating = false)}
+					>{m.ui_cancel()}</Button
 				>{/if}
 		</div>
 		{#if offline.readOnly}
@@ -101,7 +101,7 @@
 				><HugeiconsIcon icon={PlusSignIcon} size={20} aria-hidden="true" />{m.games_new()}</Button
 			>
 		{/if}
-		{#if creating && !offline.readOnly}
+		{#if showForm}
 			<form onsubmit={create} aria-busy={pending}>
 				<Field.FieldGroup>
 					<Field.Field data-invalid={error}>

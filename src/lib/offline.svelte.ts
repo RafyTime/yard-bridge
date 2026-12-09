@@ -55,8 +55,8 @@ function storedViews() {
 	if (!browser) return null;
 	try {
 		return readSaved(localStorage.getItem(storageKey));
-	} catch {
-		// Blocked storage holds no saved views.
+	} catch (error) {
+		console.warn('Saved views could not be read', error);
 		return null;
 	}
 }
@@ -257,8 +257,9 @@ class Offline {
 		this.#stored = null;
 		try {
 			localStorage.removeItem(storageKey);
-		} catch {
-			// Blocked storage holds nothing to discard.
+		} catch (error) {
+			// Tabs still hide them: they only show the signed-in account's views.
+			console.warn('Saved views could not be discarded', error);
 		}
 	}
 }

@@ -44,7 +44,8 @@
 				readOnly={offline.readOnly}
 			/>
 		</div>
-		{#if offline.account !== null}<ConnectionStatus />{/if}
+		<!-- Mounted from the start, so a screen reader announces the first state it shows. -->
+		<ConnectionStatus />
 		<!-- A quiet notice away from live play; the app menu always offers the update. -->
 		{#if updates.ready && !updates.playing}
 			<aside class="w-full max-w-lg rounded-xl border p-4" aria-label={m.update_title()}>

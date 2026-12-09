@@ -18,9 +18,17 @@
 		['minute', 60]
 	] as const;
 
+	// What the banner shows; only a held session has saved views to be read-only about.
+	const shown = $derived.by(() => {
+		if (offline.account === null) return null;
+		if (offline.status === 'offline' || offline.status === 'reconnecting') return offline.status;
+		return offline.backOnline ? 'back' : null;
+	});
+	const readOnly = $derived(shown === 'offline' || shown === 'reconnecting');
+
 	let now = $state(Date.now());
 	$effect(() => {
-		if (!offline.readOnly) return;
+		if (!readOnly) return;
 		now = Date.now();
 		const tick = setInterval(() => (now = Date.now()), 15_000);
 		return () => clearInterval(tick);
@@ -41,25 +49,23 @@ the ticking age and the Retry button aren't read out again. -->
 <div
 	class={[
 		'flex w-full max-w-lg flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-3 text-sm',
-		offline.readOnly && 'border-warning-border bg-warning text-warning-foreground',
-		!offline.readOnly &&
-			offline.backOnline &&
-			'border-success-border bg-success text-success-foreground',
-		!offline.readOnly && !offline.backOnline && 'sr-only'
+		readOnly && 'border-warning-border bg-warning text-warning-foreground',
+		shown === 'back' && 'border-success-border bg-success text-success-foreground',
+		shown === null && 'sr-only'
 	]}
 >
 	<!-- One branch per icon: HugeiconsIcon draws its icon once and ignores later changes. -->
-	{#if offline.status === 'offline'}<HugeiconsIcon
+	{#if shown === 'offline'}<HugeiconsIcon
 			icon={WifiDisconnected02Icon}
 			size={20}
 			class="shrink-0"
 			aria-hidden="true"
-		/>{:else if offline.status === 'reconnecting'}<HugeiconsIcon
+		/>{:else if shown === 'reconnecting'}<HugeiconsIcon
 			icon={Loading03Icon}
 			size={20}
 			class="shrink-0 motion-safe:animate-spin"
 			aria-hidden="true"
-		/>{:else if offline.backOnline}<HugeiconsIcon
+		/>{:else if shown === 'back'}<HugeiconsIcon
 			icon={CheckmarkCircle02Icon}
 			size={20}
 			class="shrink-0"
@@ -67,16 +73,14 @@ the ticking age and the Retry button aren't read out again. -->
 		/>{/if}
 	<div class="min-w-40 flex-1">
 		<p role="status" class="font-medium">
-			{#if offline.readOnly}{offline.status === 'offline'
-					? m.connection_offline()
-					: m.connection_reconnecting()}{:else if offline.backOnline}{m.connection_back()}{/if}
+			{#if shown === 'offline'}{m.connection_offline()}{:else if shown === 'reconnecting'}{m.connection_reconnecting()}{:else if shown === 'back'}{m.connection_back()}{/if}
 		</p>
-		{#if offline.readOnly && offline.saved?.syncedAt}<p class="opacity-80">
+		{#if readOnly && offline.saved?.syncedAt}<p class="opacity-80">
 				{m.connection_synced({ age: age(offline.saved.syncedAt) })}
 			</p>{/if}
 	</div>
 	<!-- A reload is a cold launch: the app worker serves it offline, and online it reconnects. -->
-	{#if offline.readOnly}<Button
+	{#if readOnly}<Button
 			variant="outline"
 			size="sm"
 			class="border-warning-border text-warning-foreground"

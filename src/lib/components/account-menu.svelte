@@ -68,11 +68,12 @@
 	let signingOut = $state(false);
 	let signOutFailed = $state(false);
 	// The field follows the saved username, including edits from another device, except while
-	// the player has edits of their own that aren't saved yet.
+	// the player has edits of their own that aren't saved yet. Read-only, it shows the confirmed one.
 	let draft = $state('');
 	let editing = $state(false);
 	$effect.pre(() => {
 		const saved = viewer?.username ?? '';
+		if (readOnly) editing = false;
 		if (!untrack(() => editing)) draft = saved;
 	});
 	let touched = $state(false);
