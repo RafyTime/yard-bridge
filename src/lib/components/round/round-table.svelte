@@ -30,7 +30,7 @@
 	import {
 		cardCount,
 		cardLabel,
-		describeMove,
+		describeEvent,
 		seatOf,
 		signedPoints,
 		statusOf,
@@ -214,7 +214,7 @@
 			>
 				<PlayerAvatar username={seat.username} avatar={seat.avatar} size="sm" class="mt-px" />
 				<p>
-					{describeMove(game, item)}{#if 'recycles' in item.event && item.event.recycles}
+					{describeEvent(game, item)}{#if 'recycles' in item.event && item.event.recycles}
 						<span class="text-muted-foreground">{m.round_event_recycled()}</span>{/if}
 				</p>
 			</li>
@@ -475,27 +475,28 @@
 									{/key}
 								{/if}
 							</div>
-							<div class="grid max-w-full place-items-center">
-								{#if table.recentMoves[0]}
-									{@const last = table.recentMoves[0]}
-									{@const seat = seatOf(game, last.seatId)}
-									{@const said = describeMove(game, last)}
-									{#key last.version}
-										<button
-											type="button"
-											class="col-start-1 row-start-1 flex min-h-11 max-w-full items-center gap-2 rounded-full bg-muted py-1 pr-3 pl-1 text-left text-sm lg:pointer-events-none"
-											onclick={() => (panel = 'feed')}
-											aria-label={m.round_recent_show({ move: said })}
-											aria-haspopup="dialog"
-											transition:appear
-										>
-											<PlayerAvatar username={seat.username} avatar={seat.avatar} size="sm" />
-											<span class="line-clamp-2">{said}</span>
-										</button>
-									{/key}
-								{/if}
-							</div>
 						</div>
+					{/if}
+				</div>
+				<!-- The last move stays after the Round ends, so phones keep their way to the feed. -->
+				<div class="grid max-w-full place-items-center">
+					{#if table.recentMoves[0]}
+						{@const last = table.recentMoves[0]}
+						{@const seat = seatOf(game, last.seatId)}
+						{@const description = describeEvent(game, last)}
+						{#key last.version}
+							<button
+								type="button"
+								class="col-start-1 row-start-1 flex min-h-11 max-w-full items-center gap-2 rounded-full bg-muted py-1 pr-3 pl-1 text-left text-sm lg:pointer-events-none"
+								onclick={() => (panel = 'feed')}
+								aria-label={m.round_recent_show({ move: description })}
+								aria-haspopup="dialog"
+								transition:appear
+							>
+								<PlayerAvatar username={seat.username} avatar={seat.avatar} size="sm" />
+								<span class="line-clamp-2">{description}</span>
+							</button>
+						{/key}
 					{/if}
 				</div>
 				<TableControls {game} {table} banner />

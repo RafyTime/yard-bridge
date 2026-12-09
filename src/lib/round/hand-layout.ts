@@ -13,28 +13,31 @@ export type HandSpot = { card: Card; x: number; y: number };
 
 // Where each card of the hand sits inside a strip `width` pixels wide: one row while every card
 // keeps a `minStrip` strip, otherwise the fewest tucked rows that keep it (two for any hand a
-// Round normally reaches). Rows are cut evenly, moved to a nearby rank boundary when there is one,
-// so a group of one rank stays together.
+// Round normally reaches). Rows are cut evenly, moved to a nearby rank boundary when that still
+// fits, so a group of one rank stays together.
 export function layoutHand(hand: readonly Card[], width: number) {
 	const cards = hand.toSorted((a, b) => ranks.indexOf(a.rank) - ranks.indexOf(b.rank));
+	const fits = (chunks: Card[][]) =>
+		chunks.every((chunk) => chunk.length < 2 || stepOf(chunk, width) >= minStrip);
 	for (let rows = 1; ; rows++) {
-		const chunks = split(cards, rows);
-		const fits = chunks.every((chunk) => chunk.length < 2 || stepOf(chunk, width) >= minStrip);
+		const chunks = [split(cards, rows, true), split(cards, rows, false)].find(fits);
 		// A row of one card always fits, so the loop ends by the time every card has its own row.
-		if (fits || rows >= cards.length)
+		if (chunks || rows >= cards.length) {
+			const placed = chunks ?? split(cards, rows, false);
 			return {
-				rows: chunks.length,
-				cards: chunks.flatMap((chunk, index) => row(chunk, width, index * rowOffset))
+				rows: placed.length,
+				cards: placed.flatMap((chunk, index) => row(chunk, width, index * rowOffset))
 			};
+		}
 	}
 }
 
-function split(cards: readonly Card[], rows: number) {
+function split(cards: readonly Card[], rows: number, atRanks: boolean) {
 	const cuts = [0];
 	for (let index = 1; index < rows; index++) {
 		const even = Math.round((cards.length * index) / rows);
 		const cut =
-			[0, 1, -1, 2, -2]
+			(atRanks ? [0, 1, -1, 2, -2] : [])
 				.map((delta) => even + delta)
 				.find((i) => i > cuts.at(-1)! && cards[i] && cards[i].rank !== cards[i - 1].rank) ?? even;
 		cuts.push(cut);

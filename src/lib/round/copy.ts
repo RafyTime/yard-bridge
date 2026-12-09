@@ -8,7 +8,8 @@ import { getLocale } from '#lib/paraglide/runtime.js';
 
 export type Game = FunctionReturnType<typeof api.games.view>;
 export type Round = FunctionReturnType<typeof api.rounds.view>;
-export type Move = Round['recentMoves'][number];
+// A Round event as the table sees it: who made the move and what it was.
+export type RoundEvent = Round['recentMoves'][number];
 export type Seat = Game['seats'][number];
 export type SeatId = Seat['id'];
 type Result = NonNullable<Round['result']>;
@@ -41,7 +42,7 @@ export const cardCount = (count: number) => m.round_cards({ count });
 const taken = (count: number) => m.round_cards_taken({ count });
 
 // One line per public event; a new event kind fails to compile here until it is described.
-export function describeMove(game: Game, { seatId, event }: Move) {
+export function describeEvent(game: Game, { seatId, event }: RoundEvent) {
 	const nameOf = (id: SeatId) => seatOf(game, id).username;
 	const name = nameOf(seatId);
 	switch (event.kind) {

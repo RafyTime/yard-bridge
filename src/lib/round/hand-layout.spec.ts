@@ -36,6 +36,12 @@ describe('layoutHand', () => {
 		}
 	});
 
+	it('cuts evenly when the nearby rank boundary would leave a row too tight', () => {
+		// Rank groups of 4, 1, 4 and 4: the only boundary near the middle puts 9 cards up front.
+		const layout = layoutHand(hand('6c 6d 6h 6s 7c 8c 8d 8h 8s 9c 9d 9h 9s'), 288);
+		expect(layout.rows).toBe(2);
+	});
+
 	it('adds a row rather than shrinking strips below 28px', () => {
 		const deck = ['c', 'd', 'h'].flatMap((suit) =>
 			['6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'].map((rank) => rank + suit)

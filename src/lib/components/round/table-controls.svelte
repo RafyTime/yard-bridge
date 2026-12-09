@@ -6,7 +6,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { updates } from '#lib/updates.svelte.js';
 	import { api } from '../../../convex/_generated/api';
-	import type { Game, Round } from '../../round/copy';
+	import type { Game, Round, SeatId } from '../../round/copy';
 	import { appear } from '../../round/motion';
 
 	let {
@@ -27,7 +27,7 @@
 	const viewerInPlay = $derived(inPlay.some((seat) => seat.id === game.viewerSeatId));
 	const votes = $derived(game.abandonVotes);
 
-	type ConfirmKey = 'stop' | 'abandon' | `remove:${string}`;
+	type ConfirmKey = 'stop' | 'abandon' | `remove:${SeatId}`;
 	// A prompt belongs to the Round it was opened on, so a newly dealt Round closes it.
 	let confirming = $state<{ key: ConfirmKey; roundId: Round['id'] } | null>(null);
 	const confirmed = $derived(confirming?.roundId === table.id ? confirming.key : null);

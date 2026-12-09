@@ -69,7 +69,9 @@
 				type="button"
 				class={cn(
 					'relative block rounded-xl transition-transform duration-200 outline-none focus-visible:ring-3 focus-visible:ring-ring/60 motion-reduce:transition-none',
-					order ? '-translate-y-4' : canPick && isTurn && '-translate-y-1'
+					// A front-row card lifts only slightly, so the back-row suit beneath stays visible;
+					// its ring and order badge already mark it chosen.
+					order && !y ? '-translate-y-4' : (order || (canPick && isTurn)) && '-translate-y-1'
 				)}
 				aria-label={canPick ? m.round_select_card({ card: cardLabel(card) }) : cardLabel(card)}
 				aria-pressed={canPick ? order > 0 : undefined}
