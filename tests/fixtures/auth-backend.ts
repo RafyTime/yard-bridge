@@ -37,6 +37,7 @@ export async function authBackend(context: BrowserContext) {
 	let dropNextAction = false;
 	let deliveryPause: Promise<void> | undefined;
 	let mutationPause: { udfPath: string; until: Promise<void> } | undefined;
+	let queryPause: { udfPath: string; reached: () => void; until: Promise<void> } | undefined;
 	// Only a scripted Round start sees the scripted randomness; Playwright keeps the real Math.
 	const originalMath = globalThis.Math;
 	const startRandom = new AsyncLocalStorage<Math>();
@@ -136,6 +137,16 @@ export async function authBackend(context: BrowserContext) {
 						}
 						await transition(version.querySet, message.baseVersion + 1);
 					} else if (message.type === 'ModifyQuerySet') {
+						const pause = queryPause;
+						if (
+							message.modifications.some(
+								(change) => change.type === 'Add' && change.udfPath === pause?.udfPath
+							)
+						) {
+							queryPause = undefined;
+							pause!.reached();
+							await pause!.until;
+						}
 						for (const modification of message.modifications) {
 							if (modification.type === 'Add')
 								queries.set(modification.queryId, {
@@ -234,6 +245,17 @@ export async function authBackend(context: BrowserContext) {
 				})
 			};
 			return () => resume();
+		},
+		/**
+		 * Holds the next subscription to `udfPath` (and, in wire order, every message after it) until
+		 * resumed; `reached` resolves once the client asked for it.
+		 */
+		pauseNextQuery(udfPath: string) {
+			let reached = () => {};
+			let resume = () => {};
+			const held = new Promise<void>((resolve) => (reached = resolve));
+			queryPause = { udfPath, reached, until: new Promise<void>((resolve) => (resume = resolve)) };
+			return { held, resume };
 		},
 		mutationCalls(udfPath: string) {
 			return mutationCalls.get(udfPath) ?? 0;

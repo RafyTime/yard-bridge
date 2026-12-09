@@ -87,9 +87,17 @@ test('the saved profile and Games stay readable offline and actions return after
 		page.getByRole('status').filter({ hasText: 'Ви офлайн · Лише перегляд' })
 	).toBeVisible();
 
-	// Going online makes the client retry at once; actions return after the server confirms.
+	// Going online makes the client retry at once; actions wait for the server to confirm the
+	// account on the new connection.
+	const confirmation = backend.pauseNextQuery('players:confirmSync');
 	backend.reconnect();
 	await context.setOffline(false);
+	await confirmation.held;
+	await expect(
+		page.getByRole('status').filter({ hasText: 'Повторне з’єднання · Лише перегляд' })
+	).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Нова гра', exact: true })).toBeDisabled();
+	confirmation.resume();
 	const backOnline = page.getByRole('status').filter({ hasText: 'Знову онлайн' });
 	await expect(backOnline).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Нова гра', exact: true })).toBeEnabled();
