@@ -20,6 +20,20 @@ declare global {
 // The build's hashed files live next to the worker script.
 const immutablePattern = new URL('_app/immutable/*', worker.location.href).pathname;
 
+/**
+ * Hosts may vary build files by `Origin`, which module scripts send and these requests don't. The
+ * static cache route matches the page's own requests, so a stored `Vary` would make every lookup
+ * miss and fetch from the network, failing offline.
+ */
+async function cacheWithoutVary(cache: Cache, path: string) {
+	const response = await fetch(path);
+	if (!response.ok) throw new Error(`App shell file ${path} answered ${response.status}`);
+	const headers = new Headers(response.headers);
+	headers.delete('vary');
+	const { status, statusText } = response;
+	await cache.put(path, new Response(response.body, { status, statusText, headers }));
+}
+
 // A new build installs alongside the old one and waits: open pages keep the build they loaded
 // until a player applies the update, which every tab then adopts on its next controller change.
 worker.addEventListener('install', (event) => {
@@ -27,7 +41,7 @@ worker.addEventListener('install', (event) => {
 		Promise.all([
 			(async () => {
 				const cache = await caches.open(cacheName);
-				await cache.addAll([...shellPaths]);
+				await Promise.all([...shellPaths].map((path) => cacheWithoutVary(cache, path)));
 			})(),
 			// Hashed build files never change, so any cached copy serves them without starting the
 			// worker. Chromium otherwise fetches the page's modulepreloads outside the worker and warns

@@ -5,6 +5,9 @@
 	import AppBar from '#lib/components/app-bar.svelte';
 	import SignIn from '#lib/components/sign-in.svelte';
 	import UpdateAction from '#lib/components/update-action.svelte';
+	import ConnectionRequired from '#lib/components/connection-required.svelte';
+	import ConnectionStatus from '#lib/components/connection-status.svelte';
+	import { useOffline } from '#lib/offline.svelte.js';
 	import { updates } from '#lib/updates.svelte.js';
 	import { useAuth } from '@mmailaender/convex-auth-svelte/svelte';
 	import { useQuery } from 'convex-svelte';
@@ -15,6 +18,12 @@
 	// The sign-in card stays up after verification while it offers installation.
 	let offering = $state(false);
 	const viewer = useQuery(api.players.viewer, () => (auth.isAuthenticated ? {} : 'skip'));
+	const offline = useOffline();
+	// A held session without a fresh sync reads the views this browser saved for its account.
+	const savedOnly = $derived(offline.readOnly && offline.account !== null && !offering);
+	const needsConnection = $derived(
+		page.url.searchParams.has('game') || page.url.searchParams.has('invite')
+	);
 </script>
 
 <svelte:head><title>Yard Bridge</title></svelte:head>
@@ -26,10 +35,17 @@
 		<div class="w-full max-w-lg">
 			<!-- Sign-in state resets on its own: the form remounts after sign-out. -->
 			<AppBar
-				signedIn={auth.isAuthenticated}
-				viewer={auth.isAuthenticated ? (viewer.data ?? null) : null}
+				signedIn={auth.isAuthenticated || savedOnly}
+				viewer={savedOnly
+					? (offline.saved?.profile ?? null)
+					: auth.isAuthenticated
+						? (viewer.data ?? null)
+						: null}
+				readOnly={offline.readOnly}
 			/>
 		</div>
+		<!-- Mounted from the start, so a screen reader announces the first state it shows. -->
+		<ConnectionStatus />
 		<!-- A quiet notice away from live play; the app menu always offers the update. -->
 		{#if updates.ready && !updates.playing}
 			<aside class="w-full max-w-lg rounded-xl border p-4" aria-label={m.update_title()}>
@@ -46,7 +62,10 @@
 				{m.auth_welcome()}
 			</h1>
 			<!-- One branch keeps the same sign-in card mounted from email to install offer. -->
-			{#if auth.isLoading && !offering}
+			{#if savedOnly}
+				<h2 class="sr-only">{m.auth_signed_in()}</h2>
+				{#if needsConnection}<ConnectionRequired />{:else}<Games />{/if}
+			{:else if auth.isLoading && !offering}
 				<p role="status">{m.auth_loading()}</p>
 			{:else if auth.isAuthenticated && !offering}
 				{#if viewer.error}

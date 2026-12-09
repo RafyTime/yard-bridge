@@ -25,6 +25,17 @@ export const viewer = query({
 	}
 });
 
+/**
+ * Confirms that the server answers this session as the signed-in account. Clients keep earlier
+ * query results across reconnects, so each check passes a new `attempt` that no cached result
+ * can answer.
+ */
+export const confirmSync = query({
+	args: { attempt: v.number() },
+	returns: v.id('users'),
+	handler: async (ctx) => (await requirePlayer(ctx))._id
+});
+
 export const setUsername = mutation({
 	args: { username: v.string() },
 	returns: v.null(),
