@@ -8,7 +8,7 @@
 	import { cardKey, sameCard, type Card } from '../../../convex/cards';
 	import { handCard, layoutHand, rowOffset } from '../../round/hand-layout';
 	import { cardLabel } from '../../round/copy';
-	import { appear, arrive, reflow, send } from '../../round/motion';
+	import { appear, arrive, leave, reflow } from '../../round/motion';
 	import PlayingCard from './playing-card.svelte';
 
 	let {
@@ -63,7 +63,7 @@
 			style:top="{lift + y}px"
 			animate:flip={{ duration: reflow }}
 			in:arrive={{ from }}
-			out:send={{ key: cardKey(card) }}
+			out:leave={{ card }}
 		>
 			<button
 				type="button"

@@ -4,11 +4,14 @@
 // of it into instant changes.
 import { cubicOut } from 'svelte/easing';
 import { prefersReducedMotion } from 'svelte/motion';
-import { crossfade, type TransitionConfig } from 'svelte/transition';
+import { mount, unmount } from 'svelte';
+import type { TransitionConfig } from 'svelte/transition';
+import PlayingCard from '#lib/components/round/playing-card.svelte';
+import { cardKey, type Card } from '../../convex/cards';
 
 const duration = 220;
 const travel = 420;
-const still = () => prefersReducedMotion.current;
+export const still = () => prefersReducedMotion.current;
 
 /** The table's one appear/disappear: a short fade with a slight lift and scale. */
 export function appear(_node: Element, { delay = 0 }: { delay?: number } = {}): TransitionConfig {
@@ -21,12 +24,19 @@ export function appear(_node: Element, { delay = 0 }: { delay?: number } = {}): 
 	};
 }
 
-/** Your own played cards crossfade from the hand to the discard pile, keyed by card. */
-export const [send, receive] = crossfade({
-	duration: () => (still() ? 0 : 320),
-	easing: cubicOut,
-	fallback: (node) => appear(node)
-});
+/** `out:` transition for a card that leaves your hand: it vanishes at once, and `fly` takes over
+ * from where it sat. */
+export const departed = new Map<string, DOMRect>();
+export function leave(node: Element, { card }: { card: Card }): TransitionConfig {
+	departed.set(cardKey(card), node.getBoundingClientRect());
+	return { duration: 0 };
+}
+
+/** `out:` transition for the discard pile's old top card: it fades out under the new one. */
+export function sink(node: Element): TransitionConfig {
+	// Timed like `appear`, but it only fades, and stays beneath the card that replaces it.
+	return { ...appear(node), css: (t) => `opacity: ${t}; z-index: 0` };
+}
 
 const centre = (rect: DOMRect) => [rect.left + rect.width / 2, rect.top + rect.height / 2];
 
@@ -89,3 +99,52 @@ export function deal(from: Element | undefined, to: Element | undefined, count: 
 
 /** Duration for `animate:flip` when cards reflow. */
 export const reflow = () => (still() ? 0 : 250);
+
+/** Flies a face-up copy of `card` from `from` onto `to`, in `layer` above the whole page, so it
+ * crosses panels and pills instead of passing under them. The copy stays where it lands until
+ * `remove` is called, so the caller can swap in the real card underneath first. */
+export function fly(
+	layer: HTMLElement,
+	card: Card,
+	from: DOMRect,
+	to: Element,
+	{ delay = 0, tilt = 0 }: { delay?: number; tilt?: number } = {}
+) {
+	const target = to.getBoundingClientRect();
+	const ghost = document.createElement('div');
+	Object.assign(ghost.style, {
+		position: 'absolute',
+		left: `${target.left}px`,
+		top: `${target.top}px`,
+		width: `${target.width}px`,
+		height: `${target.height}px`
+	});
+	layer.append(ghost);
+	const face = mount(PlayingCard, {
+		target: ghost,
+		props: { card, size: 'xl', class: 'shadow-xl' }
+	});
+	const [sx, sy] = centre(from);
+	const [tx, ty] = centre(target);
+	const flight = ghost.animate(
+		[
+			{
+				transform: `translate(${sx - tx}px, ${sy - ty}px) scale(${from.width / Math.max(target.width, 1)}) rotate(-6deg)`
+			},
+			{ transform: `rotate(${tilt}deg)` }
+		],
+		{ duration: travel, delay, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)', fill: 'both' }
+	);
+	return {
+		// A cancelled flight counts as landed, so a waiting caller never hangs.
+		landed: flight.finished.then(
+			() => {},
+			() => {}
+		),
+		remove() {
+			flight.cancel();
+			void unmount(face);
+			ghost.remove();
+		}
+	};
+}
