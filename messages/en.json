@@ -347,6 +347,7 @@
 	"connection_offline": "You're offline · Read-only",
 	"connection_reconnecting": "Reconnecting · Read-only",
 	"connection_back": "Back online",
+	"connection_retry": "Retry",
 	"connection_synced": "Last synced {age}",
 	"connection_required_title": "Connection required",
 	"connection_required": "This page needs a connection. Your saved games are still here to read.",

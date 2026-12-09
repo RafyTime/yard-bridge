@@ -64,9 +64,11 @@ test('the saved profile and Games stay readable offline and actions return after
 	await expect(reconnecting).toBeVisible();
 	await expect(newGame).toBeDisabled();
 
-	// A cold launch opens the same saved views, and direct entry to a page without saved data
-	// falls back.
-	await page.reload();
+	// Retry is a cold launch: it opens the same saved views. Direct entry to a page without saved
+	// data falls back.
+	const relaunch = page.waitForEvent('load');
+	await page.getByRole('button', { name: 'Retry', exact: true }).click();
+	await relaunch;
 	await expect(reconnecting).toBeVisible();
 	await expect(evening).toBeVisible();
 	await expect(newGame).toBeDisabled();

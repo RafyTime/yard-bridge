@@ -1,4 +1,12 @@
 <script lang="ts">
+	import {
+		CheckmarkCircle02Icon,
+		Loading03Icon,
+		RefreshIcon,
+		WifiDisconnected02Icon
+	} from '@hugeicons/core-free-icons';
+	import { HugeiconsIcon } from '@hugeicons/svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { useOffline } from '#lib/offline.svelte.js';
@@ -29,20 +37,54 @@
 </script>
 
 <!-- The status region stays mounted so each change is announced; it names the state only, so
-the ticking age isn't read out again. -->
+the ticking age and the Retry button aren't read out again. -->
 <div
 	class={[
-		'w-full max-w-lg rounded-xl border px-4 py-3 text-sm',
-		offline.readOnly && 'bg-muted',
+		'flex w-full max-w-lg flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-3 text-sm',
+		offline.readOnly && 'border-warning-border bg-warning text-warning-foreground',
+		!offline.readOnly &&
+			offline.backOnline &&
+			'border-success-border bg-success text-success-foreground',
 		!offline.readOnly && !offline.backOnline && 'sr-only'
 	]}
 >
-	<p role="status" class="font-medium">
-		{#if offline.readOnly}{offline.status === 'offline'
-				? m.connection_offline()
-				: m.connection_reconnecting()}{:else if offline.backOnline}{m.connection_back()}{/if}
-	</p>
-	{#if offline.readOnly && offline.saved?.syncedAt}<p class="text-muted-foreground">
-			{m.connection_synced({ age: age(offline.saved.syncedAt) })}
-		</p>{/if}
+	<!-- One branch per icon: HugeiconsIcon draws its icon once and ignores later changes. -->
+	{#if offline.status === 'offline'}<HugeiconsIcon
+			icon={WifiDisconnected02Icon}
+			size={20}
+			class="shrink-0"
+			aria-hidden="true"
+		/>{:else if offline.status === 'reconnecting'}<HugeiconsIcon
+			icon={Loading03Icon}
+			size={20}
+			class="shrink-0 motion-safe:animate-spin"
+			aria-hidden="true"
+		/>{:else if offline.backOnline}<HugeiconsIcon
+			icon={CheckmarkCircle02Icon}
+			size={20}
+			class="shrink-0"
+			aria-hidden="true"
+		/>{/if}
+	<div class="min-w-40 flex-1">
+		<p role="status" class="font-medium">
+			{#if offline.readOnly}{offline.status === 'offline'
+					? m.connection_offline()
+					: m.connection_reconnecting()}{:else if offline.backOnline}{m.connection_back()}{/if}
+		</p>
+		{#if offline.readOnly && offline.saved?.syncedAt}<p class="opacity-80">
+				{m.connection_synced({ age: age(offline.saved.syncedAt) })}
+			</p>{/if}
+	</div>
+	<!-- A reload is a cold launch: the app worker serves it offline, and online it reconnects. -->
+	{#if offline.readOnly}<Button
+			variant="outline"
+			size="sm"
+			class="border-warning-border text-warning-foreground"
+			onclick={() => location.reload()}
+			><HugeiconsIcon
+				icon={RefreshIcon}
+				size={16}
+				aria-hidden="true"
+			/>{m.connection_retry()}</Button
+		>{/if}
 </div>

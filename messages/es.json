@@ -123,6 +123,7 @@
 	"connection_offline": "Sin conexión · Solo lectura",
 	"connection_reconnecting": "Reconectando · Solo lectura",
 	"connection_back": "De nuevo en línea",
+	"connection_retry": "Reintentar",
 	"connection_synced": "Última sincronización: {age}",
 	"connection_required_title": "Se necesita conexión",
 	"connection_required": "Esta página necesita conexión. Tus partidas guardadas siguen disponibles para consultar.",
