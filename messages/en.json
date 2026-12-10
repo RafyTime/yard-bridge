@@ -302,6 +302,7 @@
 	"round_selection": "{cards} · the last card goes on top",
 	"round_play": "Play",
 	"round_draw": "Draw",
+	"round_wait_turn": "Waiting for your turn",
 	"round_clear_selection": "Clear",
 	"round_move_error": "That move did not go through. The table may have changed, so check it and try again.",
 	"round_recent": "Recent moves",

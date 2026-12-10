@@ -1028,6 +1028,12 @@ async function recentMoves(page: Page, name = 'Recent moves') {
 const fitsWidth = (page: Page) =>
 	page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
+/** Where the discard pile's top card sits, to show the table holding still. */
+async function pileTop(page: Page, card: string) {
+	const box = await page.getByRole('img', { name: card, exact: true }).boundingBox();
+	return box && Math.round(box.y);
+}
+
 test('players draw once on ordinary turns and play a drawn card only when it can be played', async ({
 	page,
 	backend
@@ -1053,6 +1059,8 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 
 	await switchAccount(page, backend, gameURL, 'guest@example.com');
 	await expect(roundStatus(page)).toContainText('Your turn.');
+	// The table holds still while the bottom panel changes with the turn.
+	const pile = await pileTop(page, '9 of hearts');
 	await page.getByRole('button', { name: 'Draw', exact: true }).click();
 	await expect(roundStatus(page)).toContainText('Play the 10 of hearts you drew.');
 	// The drawn card is marked in the hand until it is played (#59).
@@ -1080,7 +1088,10 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 	await drawn.click();
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(roundStatus(page)).toHaveText('Waiting for Rafy…');
-	await expect(page.getByRole('img', { name: '10 of hearts', exact: true })).toBeVisible();
+	await expect(
+		page.getByRole('button', { name: 'Waiting for your turn', exact: true })
+	).toBeDisabled();
+	await expect.poll(() => pileTop(page, '10 of hearts')).toBe(pile);
 	await expect(hand.getByText('New', { exact: true })).toHaveCount(0);
 	expect(await fitsWidth(page)).toBe(true);
 
@@ -1365,6 +1376,7 @@ test('a Bridge ends the round on the table, with the full breakdown in a sheet',
 
 	await switchAccount(page, backend, gameURL, 'guest@example.com');
 	const hand = page.getByRole('list', { name: 'Your hand', exact: true });
+	const pile = await pileTop(page, '9 of hearts');
 	for (const suit of ['hearts', 'clubs', 'diamonds', 'spades'])
 		await hand.getByRole('button', { name: `Select 10 of ${suit}`, exact: true }).click();
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -1372,6 +1384,8 @@ test('a Bridge ends the round on the table, with the full breakdown in a sheet',
 	await expect(page.getByText('Mila wins round 1', { exact: true })).toBeVisible();
 	await expect(page.getByText('Waiting for the host to start the next round.')).toBeVisible();
 	await expect(hand).toHaveCount(0);
+	// The outcome rises over the table without moving it.
+	await expect.poll(() => pileTop(page, '10 of spades')).toBe(pile);
 	await page.screenshot({ path: test.info().outputPath('bridge-phone.png') });
 	await page.getByRole('button', { name: 'Full breakdown', exact: true }).click();
 	const breakdown = page.getByRole('dialog', { name: 'Round 1 breakdown', exact: true });
