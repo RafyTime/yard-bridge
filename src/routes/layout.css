@@ -4,6 +4,8 @@
 @import '@fontsource-variable/dm-sans';
 
 @custom-variant dark (&:is(.dark *));
+/* Short phones (an iPhone SE and smaller) tighten the Round table so the panel never covers it. */
+@custom-variant short (@media (max-height: 700px));
 
 :root {
 	--background: oklch(1 0 0);

@@ -1028,6 +1028,13 @@ async function recentMoves(page: Page, name = 'Recent moves') {
 const fitsWidth = (page: Page) =>
 	page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
+/** Whether the last-move pill sits fully above the hand panel, which overlays the table. */
+async function pillClearOfPanel(page: Page, recent = 'Recent moves', hand = 'Your hand') {
+	const pill = await page.getByRole('button', { name: new RegExp(`^${recent}: `) }).boundingBox();
+	const panel = await page.getByRole('region', { name: hand, exact: true }).boundingBox();
+	return !!pill && !!panel && pill.y + pill.height <= panel.y;
+}
+
 /** Where the discard pile's top card sits, to show the table holding still. */
 async function pileTop(page: Page, card: string) {
 	const box = await page.getByRole('img', { name: card, exact: true }).boundingBox();
@@ -1107,6 +1114,10 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 	await expect(recent).toHaveCount(4);
 	await page.keyboard.press('Escape');
 	await page.screenshot({ path: test.info().outputPath('ordinary-turn-phone.png') });
+	// Short phones tighten the table, so the panel never covers the last move.
+	await page.setViewportSize({ width: 375, height: 667 });
+	await expect.poll(() => pillClearOfPanel(page)).toBe(true);
+	await page.screenshot({ path: test.info().outputPath('ordinary-turn-se.png') });
 	await page.goto(`/uk${new URL(page.url()).search}`);
 	await page.setViewportSize({ width: 320, height: 640 });
 	await expect(roundStatus(page)).toHaveText('Чекаємо на Mila…');
@@ -1122,6 +1133,7 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 	);
 	await page.keyboard.press('Escape');
 	expect(await fitsWidth(page)).toBe(true);
+	await expect.poll(() => pillClearOfPanel(page, 'Останні ходи', 'Ваші карти')).toBe(true);
 	await page.screenshot({ path: test.info().outputPath('ordinary-turn-uk-phone.png') });
 });
 

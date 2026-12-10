@@ -24,6 +24,25 @@ export function appear(_node: Element, { delay = 0 }: { delay?: number } = {}): 
 	};
 }
 
+/** `in:` and `out:` for text that replaces other text in the same spot: the old line fades out
+ * quickly, and the new one waits until it has gone, so the two never overlap. */
+export function swap(
+	_node: Element,
+	_params: unknown,
+	{ direction }: { direction: 'in' | 'out' | 'both' }
+): TransitionConfig {
+	if (still()) return { duration: 0 };
+	if (direction === 'out') return { duration: duration / 2, css: (t) => `opacity: ${t}` };
+	// The first 40% of the intro outlasts the outro, keeping the new line hidden until then.
+	return {
+		duration: duration + 40,
+		css: (t) => {
+			const shown = cubicOut(Math.max(0, (t - 0.4) / 0.6));
+			return `opacity: ${shown}; transform: translateY(${(1 - shown) * 4}px)`;
+		}
+	};
+}
+
 /** `out:` transition for a card that leaves your hand: it vanishes at once, and `fly` takes over
  * from where it sat. */
 export const departed = new Map<string, DOMRect>();

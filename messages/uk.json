@@ -343,6 +343,7 @@
 	"round_result_out": "Карт не залишилося.",
 	"round_result_card": "{card}: {points}",
 	"round_result_points": "Очки за раунд: {points} · Рахунок гри: {score}",
+	"round_result_score": "за раунд · Рахунок гри: {score}",
 	"round_result_multiplier": "Карти в руці рахуються ×{multiplier} після перемішування.",
 	"round_result_finish_bonus": "Бонус за завершення: −{points}",
 	"round_result_reset": "Рахунок точно досяг межі, тому рахунок гри скинуто до 0.",

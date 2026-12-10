@@ -339,6 +339,7 @@
 	"round_result_out": "No cards left.",
 	"round_result_card": "{card}: {points}",
 	"round_result_points": "{points} points this round · Game score {score}",
+	"round_result_score": "this round · Game score {score}",
 	"round_result_multiplier": "Held cards count ×{multiplier} after the recycle.",
 	"round_result_finish_bonus": "Finish bonus: −{points}",
 	"round_result_reset": "Hit the score cutoff exactly, so the game score resets to 0.",

@@ -27,7 +27,7 @@
 		md: 'w-15 rounded-xl text-[22px]',
 		hand: 'w-16 rounded-xl text-2xl',
 		// Short screens keep the piles small, so the hand panel never covers the table.
-		xl: 'w-24 rounded-[18px] text-[34px] sm:w-28 sm:rounded-[20px] sm:text-[40px] [@media(max-height:700px)]:w-18 [@media(max-height:700px)]:rounded-xl [@media(max-height:700px)]:text-[26px]'
+		xl: 'w-24 rounded-[18px] text-[34px] sm:w-28 sm:rounded-[20px] sm:text-[40px] short:w-18 short:rounded-xl short:text-[26px]'
 	};
 </script>
 
