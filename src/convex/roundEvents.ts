@@ -9,7 +9,7 @@ import { cardValidator, suitValidator } from './cards';
 //
 // To record a new command: add its member here, commit the command through `commitTurn` in
 // rounds.ts (or `recordEvent` for a command outside a turn), and describe the new kind in the
-// recent-moves feed in game-round.svelte, whose exhaustive switch fails to compile until it does.
+// recent-moves feed in src/lib/round/copy.ts, whose exhaustive switch fails to compile until it does.
 export const roundEventValidator = v.union(
 	v.object({ kind: v.literal('start'), topCard: cardValidator }),
 	v.object({ kind: v.literal('chooseSuit'), suit: suitValidator }),

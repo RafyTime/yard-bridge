@@ -6,7 +6,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Drawer from '#lib/components/ui/drawer/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import GameRound from './game-round.svelte';
+	import RoundStart from './round/round-start.svelte';
 	import RuleHelp from './rule-help.svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import {
@@ -305,7 +305,7 @@
 {#snippet reviewActions(Close: typeof Dialog.Close | typeof Drawer.Close)}
 	<div class="flex flex-col gap-3">
 		{#if error}<p role="alert" class="text-sm text-destructive">{m.rules_error()}</p>{/if}
-		{@render readyAction()}<GameRound {game} />
+		{@render readyAction()}<RoundStart {game} />
 		<Close class={cn(buttonVariants({ variant: 'ghost' }), 'min-h-11 w-full')}>{m.ui_close()}</Close
 		>
 	</div>

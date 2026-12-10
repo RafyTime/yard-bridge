@@ -1,0 +1,54 @@
+<script lang="ts">
+	// A card face or back, always decorative: callers name it, for example on the button around it.
+	// Rank and suit sit on the left edge, so a card stays readable under heavy overlap.
+	import { cn } from '#lib/utils.js';
+	import type { Card } from '../../../convex/cards';
+	import SuitIcon, { suitColor } from './suit-icon.svelte';
+
+	let {
+		card,
+		size = 'md',
+		dim = false,
+		corner = false,
+		class: className
+	}: {
+		/** Omit for a face-down card. */
+		card?: Card;
+		size?: 'xs' | 'sm' | 'md' | 'hand' | 'xl';
+		/** Unplayable right now: solid grey, never see-through. */
+		dim?: boolean;
+		/** Also print a small suit under the rank, for hand rows whose lower half is covered. */
+		corner?: boolean;
+		class?: string;
+	} = $props();
+	const sizes = {
+		xs: 'w-6 rounded-[5px] text-[0px]',
+		sm: 'w-10 rounded-lg text-[15px]',
+		md: 'w-15 rounded-xl text-[22px]',
+		hand: 'w-16 rounded-xl text-2xl',
+		// Short screens keep the piles small, so the hand panel never covers the table.
+		xl: 'w-24 rounded-[18px] text-[34px] sm:w-28 sm:rounded-[20px] sm:text-[40px] short:w-18 short:rounded-xl short:text-[26px]'
+	};
+</script>
+
+<div
+	aria-hidden="true"
+	class={cn(
+		'relative aspect-[5/7] shrink-0 shadow-[0_1px_2px_rgb(0_0_0/0.1),0_4px_14px_rgb(0_0_0/0.08)] transition-colors duration-200 select-none motion-reduce:transition-none',
+		sizes[size],
+		card
+			? dim
+				? 'bg-stone-400 text-stone-700 dark:bg-stone-600 dark:text-stone-800'
+				: cn('bg-white', suitColor(card.suit))
+			: 'bg-[repeating-linear-gradient(45deg,#2f4a6d_0_4px,#36557c_4px_8px)] ring-[1.5px] ring-white ring-inset',
+		className
+	)}
+>
+	{#if card}
+		<span
+			class="absolute top-[7%] left-[13%] flex flex-col items-start gap-[0.12em] leading-none font-medium tracking-tight"
+			>{card.rank}{#if corner}<SuitIcon suit={card.suit} class="size-[0.55em]" />{/if}</span
+		>
+		<SuitIcon suit={card.suit} class="absolute bottom-[9%] left-[11%] size-[0.8em]" />
+	{/if}
+</div>
