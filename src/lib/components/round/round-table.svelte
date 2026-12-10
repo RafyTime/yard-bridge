@@ -552,7 +552,7 @@
 							<!-- A compact card over the lower half of the piles; their top cards stay in view. -->
 							<div class="absolute -inset-x-6 -bottom-2 z-10 flex justify-center" transition:appear>
 								<div
-									class="flex items-center gap-3 rounded-2xl border bg-background/90 p-3 shadow-xl backdrop-blur-sm"
+									class="flex w-max max-w-[calc(100vw-2rem)] shrink-0 items-center gap-3 rounded-2xl border bg-background/90 p-3 shadow-xl backdrop-blur-sm"
 								>
 									{#if winnerSeat}
 										<div class="shrink-0 rounded-full p-0.5 ring-[3px] ring-emerald-500">
@@ -563,8 +563,9 @@
 											/>
 										</div>
 									{/if}
-									<div class="flex flex-col items-start gap-1">
-										{#if winnerSeat}<p class="font-semibold whitespace-nowrap">
+									<!-- Sized to its text but never wider than the screen; long usernames break anywhere. -->
+									<div class="flex min-w-0 flex-col items-start gap-1">
+										{#if winnerSeat}<p class="font-semibold text-balance wrap-anywhere">
 												{m.round_wins({ name: winnerSeat.username, number: table.number })}
 											</p>{/if}
 										<Button variant="outline" class="min-h-11" onclick={() => (panel = 'breakdown')}
@@ -592,7 +593,9 @@
 									out:swap
 								>
 									<PlayerAvatar username={seat.username} avatar={seat.avatar} size="sm" />
-									<span class="line-clamp-2 short:line-clamp-1">{description}</span>
+									<span class="line-clamp-2 min-w-0 wrap-anywhere short:line-clamp-1"
+										>{description}</span
+									>
 								</button>
 							{/key}
 						{/if}
@@ -620,7 +623,8 @@
 									in:swap
 									out:swap
 								>
-									{line.title}{#if line.tone === 'wait'}{@render dots('pt-1')}{/if}
+									<span class="min-w-0 wrap-anywhere">{line.title}</span
+									>{#if line.tone === 'wait'}{@render dots('pt-1')}{/if}
 								</p>
 							{/key}
 							{#if line.detail}

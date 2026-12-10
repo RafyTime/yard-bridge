@@ -1412,6 +1412,12 @@ test('a Bridge ends the round on the table, with the full breakdown in a sheet',
 	await expect(breakdown).toBeInViewport({ ratio: 1 });
 	await page.screenshot({ path: test.info().outputPath('bridge-breakdown-phone.png') });
 	await page.keyboard.press('Escape');
+	// The longest allowed username wraps inside the winner card on a narrow phone.
+	await page.setViewportSize({ width: 320, height: 640 });
+	await setUsername(page, 'W'.repeat(24));
+	const announcement = page.getByText(`${'W'.repeat(24)} wins round 1`, { exact: true });
+	await expect(announcement).toBeInViewport({ ratio: 1 });
+	expect(await fitsWidth(page)).toBe(true);
 
 	// Desktop keeps players, the table and recent moves in three columns.
 	await switchAccount(page, backend, gameURL, 'host@example.com');
