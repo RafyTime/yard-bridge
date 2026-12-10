@@ -37,6 +37,7 @@ export async function authBackend(context: BrowserContext) {
 	let dropNextAction = false;
 	let deliveryPause: Promise<void> | undefined;
 	let mutationPause: { udfPath: string; until: Promise<void> } | undefined;
+	let queryPause: { udfPath: string; reached: () => void; until: Promise<void> } | undefined;
 	// Only a scripted Round start sees the scripted randomness; Playwright keeps the real Math.
 	const originalMath = globalThis.Math;
 	const startRandom = new AsyncLocalStorage<Math>();
@@ -60,7 +61,14 @@ export async function authBackend(context: BrowserContext) {
 	// Each socket's pending message work, and how many calls each mutation has received.
 	const socketWork = new Set<() => Promise<void>>();
 	const mutationCalls = new Map<string, number>();
+	// While unreachable, open connections drop and new ones close at once, as on a lost network.
+	let reachable = true;
+	const openSockets = new Set<() => void>();
 	await context.routeWebSocket(/\/api\/.*\/sync/, (socket) => {
+		if (!reachable) {
+			void socket.close();
+			return;
+		}
 		let identity: { subject: string; issuer: string } | null = null;
 		let version = { querySet: 0, identity: 0, ts: 'AAAAAAAAAAA=' };
 		let clock = 0n;
@@ -100,10 +108,17 @@ export async function authBackend(context: BrowserContext) {
 		const pending = () => work;
 		refreshPeers.add(refresh);
 		socketWork.add(pending);
-		socket.onClose(() => {
+		const forget = () => {
+			openSockets.delete(close);
 			refreshPeers.delete(refresh);
 			socketWork.delete(pending);
-		});
+		};
+		const close = () => {
+			forget();
+			void socket.close();
+		};
+		openSockets.add(close);
+		socket.onClose(forget);
 		socket.onMessage((raw) => {
 			const received: ClientMessage = JSON.parse(String(raw));
 			if (received.type === 'Mutation')
@@ -122,6 +137,16 @@ export async function authBackend(context: BrowserContext) {
 						}
 						await transition(version.querySet, message.baseVersion + 1);
 					} else if (message.type === 'ModifyQuerySet') {
+						const pause = queryPause;
+						if (
+							message.modifications.some(
+								(change) => change.type === 'Add' && change.udfPath === pause?.udfPath
+							)
+						) {
+							queryPause = undefined;
+							pause!.reached();
+							await pause!.until;
+						}
 						for (const modification of message.modifications) {
 							if (modification.type === 'Add')
 								queries.set(modification.queryId, {
@@ -221,6 +246,17 @@ export async function authBackend(context: BrowserContext) {
 			};
 			return () => resume();
 		},
+		/**
+		 * Holds the next subscription to `udfPath` (and, in wire order, every message after it) until
+		 * resumed; `reached` resolves once the client asked for it.
+		 */
+		pauseNextQuery(udfPath: string) {
+			let reached = () => {};
+			let resume = () => {};
+			const held = new Promise<void>((resolve) => (reached = resolve));
+			queryPause = { udfPath, reached, until: new Promise<void>((resolve) => (resume = resolve)) };
+			return { held, resume };
+		},
 		mutationCalls(udfPath: string) {
 			return mutationCalls.get(udfPath) ?? 0;
 		},
@@ -241,6 +277,14 @@ export async function authBackend(context: BrowserContext) {
 		},
 		failDelivery() {
 			deliveryFails = true;
+		},
+		// Drops every connection and refuses new ones until `reconnect`.
+		disconnect() {
+			reachable = false;
+			for (const close of openSockets) close();
+		},
+		reconnect() {
+			reachable = true;
 		},
 		// Drops the connection instead of answering the next action, as a flaky network would.
 		dropNextAction() {

@@ -14,18 +14,24 @@
 	import { mockSeatCount, mockSeatLimit } from '#lib/mocks/players.js';
 	import Invitations from './invitations.svelte';
 	import GameLobby from './game-lobby.svelte';
+	import { useOffline } from '#lib/offline.svelte.js';
 	const invitationToken = $derived(page.url.searchParams.get('invite'));
 	const client = useConvexClient();
+	const offline = useOffline();
 	const games = useQuery(api.games.list, {});
+	// Without a fresh sync the list is the saved one, and nothing can be created.
+	const list = $derived(offline.readOnly ? (offline.saved?.games ?? []) : games.data);
 	const gameId = $derived(page.url.searchParams.get('game') as Id<'games'> | null);
 	const game = useQuery(api.games.view, () => (gameId ? { gameId } : 'skip'));
 	let name = $state('');
 	let creating = $state(false);
+	// A form opened before the connection dropped waits, hidden, until it returns.
+	const showForm = $derived(creating && !offline.readOnly);
 	let pending = $state(false);
 	let error = $state(false);
 	async function create(event: SubmitEvent) {
 		event.preventDefault();
-		if (pending) return;
+		if (pending || offline.readOnly) return;
 		pending = true;
 		error = false;
 		try {
@@ -74,18 +80,25 @@
 	{:else}
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<h2 id="games-heading" class="text-2xl font-semibold">
-				{creating ? m.games_create() : m.games_title()}
+				{showForm ? m.games_create() : m.games_title()}
 			</h2>
-			{#if creating}<Button class="min-h-11" variant="ghost" onclick={() => (creating = false)}
+			{#if showForm}<Button class="min-h-11" variant="ghost" onclick={() => (creating = false)}
 					>{m.ui_cancel()}</Button
 				>{/if}
 		</div>
-		{#if !creating}
+		{#if offline.readOnly}
+			<Button class="min-h-14 w-full text-base" disabled aria-describedby="games-read-only"
+				><HugeiconsIcon icon={PlusSignIcon} size={20} aria-hidden="true" />{m.games_new()}</Button
+			>
+			<p id="games-read-only" class="-mt-4 text-sm text-muted-foreground">
+				{m.connection_reconnect_to_change()}
+			</p>
+		{:else if !creating}
 			<Button class="min-h-14 w-full text-base" onclick={() => (creating = true)}
 				><HugeiconsIcon icon={PlusSignIcon} size={20} aria-hidden="true" />{m.games_new()}</Button
 			>
 		{/if}
-		{#if creating}
+		{#if showForm}
 			<form onsubmit={create} aria-busy={pending}>
 				<Field.FieldGroup>
 					<Field.Field data-invalid={error}>
@@ -108,11 +121,13 @@
 			</form>
 			{#if error}<p id="game-error" role="alert">{m.games_create_error()}</p>{/if}
 		{:else}
-			{#if games.error}<p role="alert">{m.games_list_error()}</p>
-			{:else if games.data}
-				{#if games.data.length === 0}<p class="text-muted-foreground">{m.games_empty()}</p>{/if}
+			{#if games.error && !offline.readOnly}<p role="alert">{m.games_list_error()}</p>
+			{:else if list}
+				{#if list.length === 0}<p class="text-muted-foreground">
+						{offline.readOnly ? m.games_saved_empty() : m.games_empty()}
+					</p>{/if}
 				<ul class="flex flex-col gap-3">
-					{#each games.data as item (item.id)}
+					{#each list as item (item.id)}
 						<li>
 							<a
 								href={`?game=${item.id}`}

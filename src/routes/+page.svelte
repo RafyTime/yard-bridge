@@ -6,6 +6,9 @@
 	import AppBar from '#lib/components/app-bar.svelte';
 	import SignIn from '#lib/components/sign-in.svelte';
 	import UpdateAction from '#lib/components/update-action.svelte';
+	import ConnectionRequired from '#lib/components/connection-required.svelte';
+	import ConnectionStatus from '#lib/components/connection-status.svelte';
+	import { useOffline } from '#lib/offline.svelte.js';
 	import { updates } from '#lib/updates.svelte.js';
 	import { useAuth } from '@mmailaender/convex-auth-svelte/svelte';
 	import { useQuery } from 'convex-svelte';
@@ -17,6 +20,12 @@
 	// The sign-in card stays up after verification while it offers installation.
 	let offering = $state(false);
 	const viewer = useQuery(api.players.viewer, () => (auth.isAuthenticated ? {} : 'skip'));
+	const offline = useOffline();
+	// A held session without a fresh sync reads the views this browser saved for its account.
+	const savedOnly = $derived(offline.readOnly && offline.account !== null && !offering);
+	const needsConnection = $derived(
+		page.url.searchParams.has('game') || page.url.searchParams.has('invite')
+	);
 	// A Game past its lobby fills the screen as the Round table. Games reads the same subscription.
 	const gameId = $derived(
 		page.url.searchParams.has('invite')
@@ -27,11 +36,18 @@
 		auth.isAuthenticated && gameId ? { gameId } : 'skip'
 	);
 	const table = $derived(
-		auth.isAuthenticated && !offering && game.data?.status !== 'lobby' ? game.data : undefined
+		auth.isAuthenticated && !offering && !savedOnly && game.data?.status !== 'lobby'
+			? game.data
+			: undefined
 	);
 	const account = $derived({
-		signedIn: auth.isAuthenticated,
-		viewer: auth.isAuthenticated ? (viewer.data ?? null) : null
+		signedIn: auth.isAuthenticated || savedOnly,
+		viewer: savedOnly
+			? (offline.saved?.profile ?? null)
+			: auth.isAuthenticated
+				? (viewer.data ?? null)
+				: null,
+		readOnly: offline.readOnly
 	});
 </script>
 
@@ -49,6 +65,8 @@
 			<!-- Sign-in state resets on its own: the form remounts after sign-out. -->
 			<AppBar {...account} />
 		</div>
+		<!-- Mounted from the start, so a screen reader announces the first state it shows. -->
+		<ConnectionStatus />
 		<!-- A quiet notice away from live play; the app menu always offers the update. -->
 		{#if updates.ready && !updates.playing}
 			<aside class="w-full max-w-lg rounded-xl border p-4" aria-label={m.update_title()}>
@@ -65,7 +83,10 @@
 				{m.auth_welcome()}
 			</h1>
 			<!-- One branch keeps the same sign-in card mounted from email to install offer. -->
-			{#if auth.isLoading && !offering}
+			{#if savedOnly}
+				<h2 class="sr-only">{m.auth_signed_in()}</h2>
+				{#if needsConnection}<ConnectionRequired />{:else}<Games />{/if}
+			{:else if auth.isLoading && !offering}
 				<p role="status">{m.auth_loading()}</p>
 			{:else if auth.isAuthenticated && !offering}
 				{#if viewer.error}

@@ -385,5 +385,14 @@
 	"intervene_abandon_refuse": "Keep playing",
 	"intervene_error": "That did not go through. The table may have changed, so check it and try again.",
 	"intervene_forfeit_warning": "Only one player would remain, so they win by forfeit and the game ends.",
-	"intervene_stops_round": "The current round stops and scores no points."
+	"intervene_stops_round": "The current round stops and scores no points.",
+	"connection_offline": "You're offline · Read-only",
+	"connection_reconnecting": "Reconnecting · Read-only",
+	"connection_back": "Back online",
+	"connection_retry": "Retry",
+	"connection_synced": "Last synced {age}",
+	"connection_required_title": "Connection required",
+	"connection_required": "This page needs a connection. Your saved games are still here to read.",
+	"connection_reconnect_to_change": "Reconnect to make changes.",
+	"games_saved_empty": "No games are saved on this device. Connect to the internet to see your games and pick up where you left off."
 }

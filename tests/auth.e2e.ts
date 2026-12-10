@@ -1,7 +1,14 @@
 import { expect, type Page } from '@playwright/test';
 import type { Card } from '../src/convex/cards';
-import { authBackend } from './fixtures/auth-backend';
-import { nextBuildHtml, test as base } from './fixtures/next-build';
+import { nextBuildHtml } from './fixtures/next-build';
+import {
+	openAccount,
+	signInAs,
+	signOut,
+	switchAccount,
+	test,
+	type Backend
+} from './fixtures/session';
 import {
 	card,
 	cards,
@@ -10,17 +17,6 @@ import {
 	orderedDeck,
 	shuffleValues
 } from './fixtures/controlled-random';
-
-const test = base.extend<{ backend: Backend }>({
-	backend: async ({ context }, use) => {
-		const backend = await authBackend(context);
-		try {
-			await use(backend);
-		} finally {
-			backend.restore();
-		}
-	}
-});
 
 // Saves a username from the account sheet, as a player would.
 async function setUsername(page: Page, username: string) {
@@ -41,17 +37,6 @@ function seatIdentity(page: Page, label: string) {
 		.first();
 }
 
-// Account settings live behind the top bar's account button, not in the main layout.
-async function openAccount(page: Page) {
-	await page.getByRole('button', { name: 'Account and settings', exact: true }).click();
-	return page.getByRole('dialog', { name: 'Account and settings', exact: true });
-}
-
-async function signOut(page: Page) {
-	await (await openAccount(page)).getByRole('button', { name: 'Sign out', exact: true }).click();
-	await expect(page.getByLabel('Email address')).toBeVisible();
-}
-
 async function reviewRules(page: Page) {
 	const review = page.getByRole('button', { name: 'Review and start', exact: true });
 	const ready = page.getByRole('button', { name: 'I have reviewed these rules', exact: true });
@@ -63,31 +48,6 @@ async function reviewRules(page: Page) {
 		await page.getByRole('button', { name: 'Close', exact: true }).click();
 }
 
-type Backend = Awaited<ReturnType<typeof authBackend>>;
-
-// Submits the email from its focused field: under CI load, Firefox has dropped a pointer click on
-// a just-mounted sign-in form. A complete code submits itself. By default this is the browser's
-// first sign-in, which ends on the install offer sharing the signed-in heading; pass
-// `installOffer: false` where the offer is already declined or the app is installed.
-async function signInAs(
-	page: Page,
-	backend: Backend,
-	email: string,
-	{ installOffer = true }: { installOffer?: boolean } = {}
-) {
-	const emailField = page.getByLabel('Email address');
-	await emailField.fill(email);
-	await emailField.press('Enter');
-	const codeField = page.getByLabel('Sign-in code');
-	// The field appears once the email is delivered, so `backend.code` is fresh only after it.
-	await expect(codeField).toBeVisible();
-	await codeField.fill(backend.code);
-	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
-	const skip = page.getByRole('button', { name: 'Continue to Games', exact: true });
-	if (installOffer) await skip.click();
-	await expect(skip).toHaveCount(0);
-}
-
 // Holds back the browser's own install prompt so each test chooses the install route it sees.
 async function blockNativeInstallPrompt(page: Page) {
 	await page.addInitScript(() =>
@@ -95,13 +55,6 @@ async function blockNativeInstallPrompt(page: Page) {
 			if (event.isTrusted) event.stopImmediatePropagation();
 		})
 	);
-}
-
-// Hands the browser to another account at `url`, as a second player on the same device would.
-async function switchAccount(page: Page, backend: Backend, url: string, email: string) {
-	await signOut(page);
-	await page.goto(url);
-	await signInAs(page, backend, email, { installOffer: false });
 }
 
 // Opens the current Game's invitation sheet and returns its link.

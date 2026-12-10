@@ -33,11 +33,14 @@
 
 	let {
 		signedIn,
-		viewer
+		viewer,
+		readOnly
 	}: {
 		signedIn: boolean;
 		/** Null while signed out or while the session's identity is still loading. */
 		viewer: FunctionReturnType<typeof api.players.viewer> | null;
+		/** The profile is a saved view: changes and sign-out wait for a fresh sync. */
+		readOnly: boolean;
 	} = $props();
 
 	const auth = useAuth();
@@ -65,11 +68,12 @@
 	let signingOut = $state(false);
 	let signOutFailed = $state(false);
 	// The field follows the saved username, including edits from another device, except while
-	// the player has edits of their own that aren't saved yet.
+	// the player has edits of their own that aren't saved yet. Read-only, it shows the confirmed one.
 	let draft = $state('');
 	let editing = $state(false);
 	$effect.pre(() => {
 		const saved = viewer?.username ?? '';
+		if (readOnly) editing = false;
 		if (!untrack(() => editing)) draft = saved;
 	});
 	let touched = $state(false);
@@ -92,7 +96,7 @@
 
 	async function saveUsername() {
 		touched = true;
-		if (!check.ok || !viewer) return;
+		if (!check.ok || !viewer || readOnly) return;
 		const username = check.username;
 		draft = username;
 		if (username === (pendingUsername ?? viewer.username)) {
@@ -150,6 +154,7 @@
 				id="profile-username"
 				class="min-h-11 border-transparent text-center text-lg font-semibold shadow-none hover:border-input focus-visible:border-ring"
 				bind:value={draft}
+				disabled={readOnly}
 				autocomplete="nickname"
 				aria-invalid={invalid}
 				aria-describedby="profile-username-help"
@@ -165,6 +170,7 @@
 				size="icon"
 				class="size-11 shrink-0"
 				onclick={shuffleUsername}
+				disabled={readOnly}
 				aria-label={m.profile_username_random()}
 				title={m.profile_username_random()}
 				><HugeiconsIcon icon={RefreshIcon} size={20} aria-hidden="true" /></Button
@@ -189,7 +195,7 @@
 	<div class="flex flex-col gap-6 text-sm">
 		{#if viewer}
 			<section class="flex flex-col items-center gap-5">
-				<AvatarComposer username={viewer.username} avatar={viewer.avatar}>
+				<AvatarComposer username={viewer.username} avatar={viewer.avatar} {readOnly}>
 					{@render usernameField()}
 				</AvatarComposer>
 				<p class="text-xs text-muted-foreground">
@@ -272,9 +278,18 @@
 		{#if signedIn}
 			<Separator />
 			<div class="flex flex-col gap-2">
-				<Button variant="outline" class="min-h-11" onclick={signOut} disabled={signingOut}
+				<!-- Signing out ends the session on the server, so it waits for a connection. -->
+				<Button
+					variant="outline"
+					class="min-h-11"
+					onclick={signOut}
+					disabled={signingOut || readOnly}
+					aria-describedby={readOnly ? 'account-read-only' : undefined}
 					>{signingOut ? m.auth_working() : m.auth_sign_out()}</Button
 				>
+				{#if readOnly}<p id="account-read-only" class="text-muted-foreground">
+						{m.connection_reconnect_to_change()}
+					</p>{/if}
 				{#if signOutFailed}<p role="alert" class="text-destructive">
 						{m.auth_sign_out_error()}
 					</p>{/if}

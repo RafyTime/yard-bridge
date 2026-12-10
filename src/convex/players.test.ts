@@ -108,3 +108,13 @@ test('a player saves an avatar choice and unknown ids change nothing', async () 
 		t.mutation(api.players.setAvatar, { avatar: { illustration: 'classic', color: 'sky' } })
 	).rejects.toThrow('Sign in to continue');
 });
+
+test('a sync check answers with the signed-in account and refuses a signed-out session', async () => {
+	const t = convexTest(schema, modules);
+	const player = await createPlayer(t, 'leo@example.com');
+	const { id } = await player.query(api.players.viewer, {});
+	expect(await player.query(api.players.confirmSync, { attempt: 1 })).toBe(id);
+	await expect(t.query(api.players.confirmSync, { attempt: 2 })).rejects.toThrow(
+		'Sign in to continue'
+	);
+});
