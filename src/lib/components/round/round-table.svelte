@@ -556,7 +556,7 @@
 										</div>
 									{/if}
 									<div class="flex flex-col items-start gap-1">
-										{#if winnerSeat}<p class="font-semibold">
+										{#if winnerSeat}<p class="font-semibold whitespace-nowrap">
 												{m.round_wins({ name: winnerSeat.username, number: table.number })}
 											</p>{/if}
 										<Button variant="outline" class="min-h-11" onclick={() => (panel = 'breakdown')}
