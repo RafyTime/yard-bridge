@@ -1331,6 +1331,47 @@ test('an Ace cancels an incoming 7 when the Table rules allow it', async ({ page
 	await expect(rotate).toBeHidden();
 });
 
+test('a player who goes out on an effect card sees they are out until it lands', async ({
+	page,
+	backend
+}) => {
+	test.slow();
+	await page.setViewportSize({ width: 390, height: 844 });
+	const gameURL = await seatGuest(page, backend, 'Out table');
+	// Mila plays three Kings on the opening 9♥, Rafy answers on diamonds, and Mila goes out on two 8s.
+	await startRound(
+		page,
+		backend,
+		dealDeck([cards('Qd 10c 9c Qs'), cards('Kh Kc Kd 8d 8s')], card('9h'))
+	);
+
+	await switchAccount(page, backend, gameURL, 'guest@example.com');
+	const hand = page.getByRole('list', { name: 'Your hand', exact: true });
+	for (const suit of ['hearts', 'clubs', 'diamonds'])
+		await hand.getByRole('button', { name: `Select K of ${suit}`, exact: true }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await hand.getByRole('button', { name: 'Select Q of diamonds', exact: true }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+
+	await switchAccount(page, backend, gameURL, 'guest@example.com');
+	for (const suit of ['diamonds', 'spades'])
+		await hand.getByRole('button', { name: `Select 8 of ${suit}`, exact: true }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	// The Round ends only once Rafy takes the 8s, but Mila already knows she is out.
+	await expect(roundStatus(page)).toContainText("You're out!");
+	await expect(
+		page.getByRole('button', { name: 'Waiting for the round to end', exact: true })
+	).toBeDisabled();
+
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await page.getByRole('button', { name: /^Accept and draw/ }).click();
+	await expect(roundStatus(page)).toHaveText('Mila emptied their hand. Round 1 is over.');
+	await switchAccount(page, backend, gameURL, 'guest@example.com');
+	await expect(roundStatus(page)).toHaveText('You emptied your hand. Round 1 is over.');
+});
+
 test('a Bridge ends the round on the table, with the full breakdown in a sheet', async ({
 	page,
 	backend

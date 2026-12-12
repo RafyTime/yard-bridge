@@ -155,6 +155,9 @@ function turnStatus(game: Game, table: Round, { chosen, jackSuit }: Selection): 
 			}
 			return undefined;
 		})();
+		// A player who went out on an effect card waits for it to land before the Round ends.
+		if (!table.hand.length && table.seats.some((seat) => seat.seatId === viewerSeatId))
+			return { seatId: viewerSeatId, title: m.round_out(), detail, tone: 'done' };
 		return { seatId: current, title: m.round_waiting({ name }), detail, tone: 'wait' };
 	}
 	const mine = (title: string, detail?: string, tone: Status['tone'] = 'act') => ({

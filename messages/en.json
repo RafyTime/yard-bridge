@@ -303,6 +303,8 @@
 	"round_play": "Play",
 	"round_draw": "Draw",
 	"round_wait_turn": "Waiting for your turn",
+	"round_out": "You're out!",
+	"round_out_wait": "Waiting for the round to end",
 	"round_clear_selection": "Clear",
 	"round_move_error": "That move did not go through. The table may have changed, so check it and try again.",
 	"round_recent": "Recent moves",

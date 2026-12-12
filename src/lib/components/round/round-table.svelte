@@ -844,7 +844,11 @@
 										{:else}
 											<div class="col-start-1 row-start-1 grid" transition:appear>
 												<Button class="min-h-12 text-base short:min-h-11" disabled
-													>{holdingResult ? m.round_play() : m.round_wait_turn()}</Button
+													>{holdingResult
+														? m.round_play()
+														: table.hand.length
+															? m.round_wait_turn()
+															: m.round_out_wait()}</Button
 												>
 											</div>
 										{/if}
