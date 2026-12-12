@@ -1351,8 +1351,9 @@ test('a Bridge ends the round on the table, with the full breakdown in a sheet',
 	for (const suit of ['hearts', 'clubs', 'diamonds', 'spades'])
 		await hand.getByRole('button', { name: `Select 10 of ${suit}`, exact: true }).click();
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
-	await expect(roundStatus(page)).toHaveText('Mila declared Bridge. Round 1 is over.');
-	await expect(page.getByText('Mila wins round 1', { exact: true })).toBeVisible();
+	// The winner reads about their own win in the second person.
+	await expect(roundStatus(page)).toHaveText('You declared Bridge. Round 1 is over.');
+	await expect(page.getByText('You win round 1', { exact: true })).toBeVisible();
 	await expect(page.getByText('Waiting for the host to start the next round.')).toBeVisible();
 	await expect(hand).toHaveCount(0);
 	// The outcome rises over the table without moving it.
@@ -1371,15 +1372,17 @@ test('a Bridge ends the round on the table, with the full breakdown in a sheet',
 	await expect(breakdown).toBeInViewport({ ratio: 1 });
 	await page.screenshot({ path: test.info().outputPath('bridge-breakdown-phone.png') });
 	await page.keyboard.press('Escape');
-	// The longest allowed username wraps inside the winner card on a narrow phone.
-	await page.setViewportSize({ width: 320, height: 640 });
+	// Other players see the winner's name, and the longest allowed one wraps inside the winner
+	// card on a narrow phone.
 	await setUsername(page, 'W'.repeat(24));
+	await switchAccount(page, backend, gameURL, 'host@example.com');
+	await page.setViewportSize({ width: 320, height: 640 });
+	await expect(roundStatus(page)).toHaveText(`${'W'.repeat(24)} declared Bridge. Round 1 is over.`);
 	const announcement = page.getByText(`${'W'.repeat(24)} wins round 1`, { exact: true });
 	await expect(announcement).toBeInViewport({ ratio: 1 });
 	expect(await fitsWidth(page)).toBe(true);
 
 	// Desktop keeps players, the table and recent moves in three columns.
-	await switchAccount(page, backend, gameURL, 'host@example.com');
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await expect(page.getByRole('heading', { name: 'Recent moves', exact: true })).toBeVisible();
 	await expect(

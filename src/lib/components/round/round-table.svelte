@@ -566,7 +566,9 @@
 									<!-- Sized to its text but never wider than the screen; long usernames break anywhere. -->
 									<div class="flex min-w-0 flex-col items-start gap-1">
 										{#if winnerSeat}<p class="font-semibold text-balance wrap-anywhere">
-												{m.round_wins({ name: winnerSeat.username, number: table.number })}
+												{winnerSeat.id === game.viewerSeatId
+													? m.round_wins_you({ number: table.number })
+													: m.round_wins({ name: winnerSeat.username, number: table.number })}
 											</p>{/if}
 										<Button variant="outline" class="min-h-11" onclick={() => (panel = 'breakdown')}
 											>{m.round_breakdown()}</Button

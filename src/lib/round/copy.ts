@@ -115,8 +115,15 @@ export function statusOf(game: Game, table: Round, selection: Selection): Status
 		if (ending.kind === 'exhausted')
 			return own(m.round_result_exhausted_title(), m.round_result_exhausted());
 		const name = seatOf(game, ending.seatId).username;
+		// The winner reads about their own win in the second person.
 		const title =
-			ending.kind === 'bridge' ? m.round_result_bridge({ name }) : m.round_result_empty({ name });
+			ending.seatId === game.viewerSeatId
+				? ending.kind === 'bridge'
+					? m.round_result_bridge_you()
+					: m.round_result_empty_you()
+				: ending.kind === 'bridge'
+					? m.round_result_bridge({ name })
+					: m.round_result_empty({ name });
 		return { ...own(title, m.round_over({ number: table.number })), seatId: ending.seatId };
 	}
 	const status = turnStatus(game, table, selection);
