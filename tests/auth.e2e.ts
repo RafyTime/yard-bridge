@@ -1024,6 +1024,8 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 	await expect(roundStatus(page)).toContainText('Your turn.');
 	// The table holds still while the bottom panel changes with the turn.
 	const pile = await pileTop(page, '9 of hearts');
+	// With nothing to play, Draw takes the main slot instead of a disabled Play.
+	await expect(page.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Draw', exact: true }).click();
 	await expect(roundStatus(page)).toContainText('Play the 10 of hearts you drew.');
 	// The drawn card is marked in the hand until it is played (#59).

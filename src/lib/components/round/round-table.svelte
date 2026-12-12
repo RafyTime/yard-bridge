@@ -794,39 +794,49 @@
 																disabled={moving}
 															/>
 														</div>{/if}
-													<div class="flex gap-2">
+													{#if !table.playable.length && !chosen.length && table.canDraw}
+														<!-- Drawing is the only move, so it takes the main slot. -->
 														<Button
-															class="min-h-12 flex-[2] text-base short:min-h-11"
-															disabled={moving || !ready || (needsSuit && !jackSuit)}
-															onclick={() =>
-																move(table, {
-																	kind: 'play',
-																	suit: needsSuit ? (jackSuit ?? undefined) : undefined
-																})}>{moving ? m.auth_working() : m.round_play()}</Button
+															class="min-h-12 text-base short:min-h-11"
+															onclick={() => move(table, { kind: 'draw' })}
+															disabled={moving}>{moving ? m.auth_working() : m.round_draw()}</Button
 														>
-														<!-- Clear and Draw trade places in one cell; Draw is never legal mid-selection. -->
-														{#if chosen.length || table.canDraw}<div class="grid flex-1">
-																{#if chosen.length}<div
-																		class="col-start-1 row-start-1 grid"
-																		transition:appear
-																	>
-																		<Button
-																			variant="ghost"
-																			class="min-h-12 short:min-h-11"
-																			onclick={() => select(table, [], null)}
-																			>{m.round_clear_selection()}</Button
+													{:else}<div class="flex gap-2">
+															<Button
+																class="min-h-12 flex-[2] text-base short:min-h-11"
+																disabled={moving || !ready || (needsSuit && !jackSuit)}
+																onclick={() =>
+																	move(table, {
+																		kind: 'play',
+																		suit: needsSuit ? (jackSuit ?? undefined) : undefined
+																	})}>{moving ? m.auth_working() : m.round_play()}</Button
+															>
+															<!-- Clear and Draw trade places in one cell; Draw is never legal mid-selection. -->
+															{#if chosen.length || table.canDraw}<div class="grid flex-1">
+																	{#if chosen.length}<div
+																			class="col-start-1 row-start-1 grid"
+																			transition:appear
 																		>
-																	</div>
-																{:else}<div class="col-start-1 row-start-1 grid" transition:appear>
-																		<Button
-																			variant="outline"
-																			class="min-h-12 text-base short:min-h-11"
-																			onclick={() => move(table, { kind: 'draw' })}
-																			disabled={moving}>{m.round_draw()}</Button
+																			<Button
+																				variant="ghost"
+																				class="min-h-12 short:min-h-11"
+																				onclick={() => select(table, [], null)}
+																				>{m.round_clear_selection()}</Button
+																			>
+																		</div>
+																	{:else}<div
+																			class="col-start-1 row-start-1 grid"
+																			transition:appear
 																		>
-																	</div>{/if}
-															</div>{/if}
-													</div>
+																			<Button
+																				variant="outline"
+																				class="min-h-12 text-base short:min-h-11"
+																				onclick={() => move(table, { kind: 'draw' })}
+																				disabled={moving}>{m.round_draw()}</Button
+																			>
+																		</div>{/if}
+																</div>{/if}
+														</div>{/if}
 												{/if}
 											</div>
 										{:else}
