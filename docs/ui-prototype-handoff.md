@@ -43,7 +43,7 @@ All prototype actions and generated identities are in memory. The sample invitat
 
 ## Preserve the working app
 
-The implementation entry points are [games.svelte](../src/lib/components/games.svelte), [invitations.svelte](../src/lib/components/invitations.svelte), [game-rules.svelte](../src/lib/components/game-rules.svelte), and [game-round.svelte](../src/lib/components/game-round.svelte). Authentication and query-parameter navigation enter through [the root page](../src/routes/+page.svelte). Keep existing features reachable when restructuring these components.
+The implementation entry points are [games.svelte](../src/lib/components/games.svelte), [invitations.svelte](../src/lib/components/invitations.svelte), [game-rules.svelte](../src/lib/components/game-rules.svelte), and [round-table.svelte](../src/lib/components/round/round-table.svelte). Authentication and query-parameter navigation enter through [the root page](../src/routes/+page.svelte). Keep existing features reachable when restructuring these components.
 
 Use the current code and these artifacts to determine what is implemented:
 
