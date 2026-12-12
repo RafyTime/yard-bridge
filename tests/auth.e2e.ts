@@ -1013,6 +1013,9 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 	await expect(page.getByText('Round 1 · Score cutoff 200', { exact: true })).toBeVisible();
 	const hand = page.getByRole('list', { name: 'Your hand', exact: true });
 	await expect(hand.getByRole('button', { disabled: false })).toHaveCount(0);
+	// The drawn-card note reaches screen readers only through the drawn card it describes.
+	const drawnNote = page.getByText('You just drew this card. Play it now.', { exact: true });
+	await expect(drawnNote).toBeHidden();
 	const players = page.getByRole('list', { name: 'Players', exact: true });
 	const mila = players.getByRole('listitem').filter({ hasText: 'Mila' });
 	await expect(mila).toHaveAttribute('aria-current', 'true');
@@ -1026,6 +1029,7 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 	// The drawn card is marked in the hand until it is played (#59).
 	const drawn = hand.getByRole('button', { name: 'Select 10 of hearts', exact: true });
 	await expect(drawn).toHaveAccessibleDescription('You just drew this card. Play it now.');
+	await expect(drawnNote).toBeHidden();
 	await expect(hand.getByText('New', { exact: true })).toBeVisible();
 	await expect(hand.getByRole('button', { disabled: false })).toHaveCount(1);
 	await page.reload();

@@ -46,7 +46,8 @@
 	);
 </script>
 
-<p id="drawn-note" class="sr-only">{m.round_drawn_note()}</p>
+<!-- Hidden: screen readers hear it only as the drawn card's description, never on its own. -->
+<p id="drawn-note" hidden>{m.round_drawn_note()}</p>
 <ul
 	bind:clientWidth={width}
 	class="relative w-full"
