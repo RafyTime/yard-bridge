@@ -20,7 +20,6 @@ jobs:
     env:
       # Only local shell/browser checks and in-memory backend tests run in CI.
       PUBLIC_CONVEX_URL: https://ci.invalid
-      RUN_CONVEX_SMOKE: '0'
     steps:
       - uses: actions/checkout@v7
         with:

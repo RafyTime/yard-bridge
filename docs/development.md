@@ -13,15 +13,14 @@ See the [README](../README.md#developing) for local setup and isolated verificat
   flows in [auth.e2e.ts](../tests/auth.e2e.ts) use an in-memory backend with the
   real client adapter.
 
-The [CI workflow](../.github/workflows/ci.yml) runs these checks and skips the
-live smoke test. Railway handles frontend deployment separately.
+The [CI workflow](../.github/workflows/ci.yml) runs these checks on every push
+and pull request. Railway handles frontend deployment separately.
 
 ## Convex development
 
-Use an Ireland development deployment to match the project region. To check a
-development connection, open `/demo/convex` in two tabs. Increment the shared
-counter in one tab and confirm the other updates and retains the value after reload.
-The temporary counter is unauthenticated and is slated for removal before production.
+Use an Ireland development deployment to match the project region. Run
+`vp exec convex dev` to sync schema and function changes against your
+development deployment.
 
 ## Game code
 

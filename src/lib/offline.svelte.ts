@@ -23,7 +23,8 @@ export type SavedViews = {
 export type ConnectionStatus = 'connecting' | 'live' | 'offline' | 'reconnecting';
 
 // Bump the version when SavedViews changes shape, so older saved data is ignored.
-const storageKey = 'yard-bridge:saved-views:v1';
+const storageKey = 'yard-bridge:saved-views:v2';
+const legacyStorageKeys = ['yard-bridge:saved-views:v1'];
 const backOnlineFor = 4_000;
 
 function readSaved(raw: string | null): SavedViews | null {
@@ -54,6 +55,7 @@ function isSavedViews(value: unknown): value is SavedViews {
 function storedViews() {
 	if (!browser) return null;
 	try {
+		for (const key of legacyStorageKeys) localStorage.removeItem(key);
 		return readSaved(localStorage.getItem(storageKey));
 	} catch (error) {
 		console.warn('Saved views could not be read', error);
@@ -257,6 +259,7 @@ class Offline {
 		this.#stored = null;
 		try {
 			localStorage.removeItem(storageKey);
+			for (const key of legacyStorageKeys) localStorage.removeItem(key);
 		} catch (error) {
 			// Tabs still hide them: they only show the signed-in account's views.
 			console.warn('Saved views could not be discarded', error);

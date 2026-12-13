@@ -48,9 +48,9 @@ test('a player creates private games and resumes the same host seat in a new ses
 	expect(game.seats).toHaveLength(1);
 	expect(game.seats[0]).toMatchObject({ id: game.viewerSeatId, score: 0, ready: false });
 	const returning = t.withIdentity({ subject: second });
-	expect((await returning.query(api.games.list, {})).map((item) => item.id)).toEqual([
-		otherId,
-		gameId
+	expect(await returning.query(api.games.list, {})).toEqual([
+		{ id: otherId, name: 'Weekend', status: 'lobby', seatCount: 1 },
+		{ id: gameId, name: 'Evening game', status: 'lobby', seatCount: 1 }
 	]);
 	expect(await returning.query(api.games.view, { gameId })).toEqual(game);
 	await expect(t.query(api.games.view, { gameId })).rejects.toThrow('Sign in to continue');

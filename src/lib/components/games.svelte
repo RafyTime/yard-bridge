@@ -11,10 +11,10 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { mockSeatCount, mockSeatLimit } from '#lib/mocks/players.js';
 	import Invitations from './invitations.svelte';
 	import GameLobby from './game-lobby.svelte';
 	import { useOffline } from '#lib/offline.svelte.js';
+	const seatLimit = 4;
 	const invitationToken = $derived(page.url.searchParams.get('invite'));
 	const client = useConvexClient();
 	const offline = useOffline();
@@ -138,9 +138,7 @@
 									<Badge variant={item.status === 'lobby' ? 'secondary' : 'default'}
 										>{item.status === 'lobby' ? m.games_lobby() : m.games_active()}</Badge
 									>
-									<span
-										>{m.games_seats({ count: mockSeatCount(item.id), limit: mockSeatLimit })}</span
-									>
+									<span>{m.games_seats({ count: item.seatCount, limit: seatLimit })}</span>
 								</span>
 							</a>
 						</li>

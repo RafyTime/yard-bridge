@@ -11,12 +11,10 @@
 import type * as access from "../access.js";
 import type * as auth from "../auth.js";
 import type * as cards from "../cards.js";
-import type * as counter from "../counter.js";
 import type * as emailCode from "../emailCode.js";
 import type * as gameRanking from "../gameRanking.js";
 import type * as gameRules from "../gameRules.js";
 import type * as games from "../games.js";
-import type * as health from "../health.js";
 import type * as http from "../http.js";
 import type * as interventions from "../interventions.js";
 import type * as players from "../players.js";
@@ -38,12 +36,10 @@ declare const fullApi: ApiFromModules<{
   access: typeof access;
   auth: typeof auth;
   cards: typeof cards;
-  counter: typeof counter;
   emailCode: typeof emailCode;
   gameRanking: typeof gameRanking;
   gameRules: typeof gameRules;
   games: typeof games;
-  health: typeof health;
   http: typeof http;
   interventions: typeof interventions;
   players: typeof players;

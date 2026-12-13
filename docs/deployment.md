@@ -19,8 +19,8 @@ PORT=8080
 The build embeds `PUBLIC_CONVEX_URL`. Rebuild the frontend when the URL changes.
 Keep credentials in the backend's environment settings.
 
-Before a production release, provision separate preview and production backends,
-set up and test off-site backups, and remove the temporary development counter.
+Before a production release, provision separate preview and production backends
+and set up and test off-site backups.
 
 ## Email-code sign-in
 
