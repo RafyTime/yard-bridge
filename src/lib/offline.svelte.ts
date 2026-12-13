@@ -23,7 +23,7 @@ export type SavedViews = {
 export type ConnectionStatus = 'connecting' | 'live' | 'offline' | 'reconnecting';
 
 // Bump the version when SavedViews changes shape, so older saved data is ignored.
-const storageKey = 'yard-bridge:saved-views:v1';
+const storageKey = 'yard-bridge:saved-views:v2';
 const backOnlineFor = 4_000;
 
 function readSaved(raw: string | null): SavedViews | null {

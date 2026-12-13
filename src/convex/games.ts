@@ -10,6 +10,7 @@ import schema from './schema';
 
 const gameStatus = schema.tables.games.validator.fields.status;
 const gameSummary = v.object({ id: v.id('games'), name: v.string(), status: gameStatus });
+const gameListItem = gameSummary.extend({ seatCount: v.number() });
 const seatView = v.object({
 	id: v.id('seats'),
 	...profileFields,
@@ -54,7 +55,7 @@ export const create = mutation({
 
 export const list = query({
 	args: {},
-	returns: v.array(gameSummary),
+	returns: v.array(gameListItem),
 	handler: async (ctx) => {
 		const player = await requirePlayer(ctx);
 		const seats = await ctx.db
@@ -63,10 +64,25 @@ export const list = query({
 			.order('desc')
 			.take(100);
 		const games = await Promise.all(seats.map((seat) => ctx.db.get('games', seat.gameId)));
-		return games
-			.filter((game) => game !== null)
-			.filter((game) => game.status === 'lobby' || game.status === 'active')
-			.map((game) => ({ id: game._id, name: game.name, status: game.status }));
+		const active = games.filter(
+			(game): game is NonNullable<typeof game> =>
+				game !== null && (game.status === 'lobby' || game.status === 'active')
+		);
+		const seatCounts = await Promise.all(
+			active.map(async (game) => {
+				const gameSeats = await ctx.db
+					.query('seats')
+					.withIndex('by_gameId', (q) => q.eq('gameId', game._id))
+					.take(4);
+				return gameSeats.filter((seat) => seat.removedInRound === undefined).length;
+			})
+		);
+		return active.map((game, index) => ({
+			id: game._id,
+			name: game.name,
+			status: game.status,
+			seatCount: seatCounts[index]!
+		}));
 	}
 });
 
