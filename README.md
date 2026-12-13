@@ -13,6 +13,12 @@ This checkout supports two to four players, turn play with special-card effects,
 and scoring across rounds through the final standings. The hosted playtest may
 be on an earlier build.
 
+<p align="center">
+  <img src="docs/screenshots/round-table.png" alt="Active round table showing a player choosing a suit for a Jack" width="240" />
+  <img src="docs/screenshots/round-win.png" alt="Round win screen after declaring Bridge" width="240" />
+  <img src="docs/screenshots/round-breakdown.png" alt="Round scoring breakdown sheet" width="240" />
+</p>
+
 ## Project map
 
 - [App routes](src/routes/) and [game UI](src/lib/components/)
@@ -39,11 +45,11 @@ don't have project access.
 ## Quality checks and CI
 
 After installing dependencies, run the same checks locally with a dummy backend
-URL. Backend tests run in memory and the live counter test is disabled.
+URL. Backend tests run in memory.
 
 ```sh
 vp run test:install
-PUBLIC_CONVEX_URL=https://ci.invalid RUN_CONVEX_SMOKE=0 vp run --no-cache quality
+PUBLIC_CONVEX_URL=https://ci.invalid vp run --no-cache quality
 ```
 
 See the [development reference](docs/development.md#toolchain-and-ci) for which
