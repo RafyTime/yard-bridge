@@ -36,8 +36,7 @@ test('installs an app shell that reloads offline in every configured language', 
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 	for (const [path, locale] of [
 		['/es', 'es'],
-		['/uk', 'uk'],
-		['/uk/demo/paraglide', 'uk']
+		['/uk', 'uk']
 	]) {
 		await page.goto(path);
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

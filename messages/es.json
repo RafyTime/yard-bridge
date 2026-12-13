@@ -1,6 +1,5 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-	"hello_world": "Hello, {name} from es!",
 	"auth_welcome": "Te damos la bienvenida a Yard Bridge",
 	"auth_welcome_title": "Acércate a la mesa",
 	"auth_intro": "Inicia sesión con un código por correo para guardar tu sitio en la mesa.",

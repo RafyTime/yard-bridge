@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import MobileLobbyPrototype from '#lib/components/mobile-lobby-prototype.svelte';
 	import Games from '#lib/components/games.svelte';
 	import RoundTable from '#lib/components/round/round-table.svelte';
 	import AppBar from '#lib/components/app-bar.svelte';
@@ -53,9 +52,7 @@
 
 <svelte:head><title>Yard Bridge</title></svelte:head>
 
-{#if import.meta.env.DEV && page.url.searchParams.has('prototype')}
-	<MobileLobbyPrototype />
-{:else if table}
+{#if table}
 	<!-- Keyed, so another Game's table starts with fresh selections and animations. -->
 	{#key table.id}<RoundTable game={table} {account} />{/key}
 	<h2 class="sr-only">{m.auth_signed_in()}</h2>

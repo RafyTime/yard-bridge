@@ -107,10 +107,5 @@ export default defineSchema({
 	})
 		.index('by_gameId', ['gameId'])
 		.index('by_gameId_and_userId', ['gameId', 'userId'])
-		.index('by_gameId_and_status', ['gameId', 'status']),
-	// Temporary shared data for the foundation connection check.
-	smokeCounters: defineTable({
-		name: v.literal('foundation'),
-		value: v.number()
-	}).index('by_name', ['name'])
+		.index('by_gameId_and_status', ['gameId', 'status'])
 });
