@@ -16,6 +16,9 @@ runtime pins, tool configuration ownership, and isolated validation.
 
 ## Agent skills
 
+Offer a [playtest](.agents/skills/playtest/SKILL.md) for multiplayer, touch, or
+installed-app changes. Make it a merge gate only if agreed for that PR.
+
 ### Issue tracker
 
 Specs, tasks, and wayfinding maps live in GitHub Issues.
