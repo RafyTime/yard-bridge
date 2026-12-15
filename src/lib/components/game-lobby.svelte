@@ -7,7 +7,14 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import Invitations from './invitations.svelte';
 	import GameRules from './game-rules.svelte';
-	let { game }: { game: FunctionReturnType<typeof api.games.view> } = $props();
+	let {
+		game,
+		readOnly = false
+	}: {
+		game: FunctionReturnType<typeof api.games.view>;
+		/** Shows the saved lobby: its Seats only, since invitations and rules need a connection. */
+		readOnly?: boolean;
+	} = $props();
 	let panel = $state<'players' | 'rules'>('players');
 	const host = $derived(game.seats.find((seat) => seat.isHost));
 </script>
@@ -53,7 +60,7 @@
 					</div>
 				</li>{/each}
 		</ul>
-		{#if game.isHost && host}
+		{#if game.isHost && host && !readOnly}
 			<Invitations
 				hostGame={{ gameId: game.id, gameName: game.name, hostUsername: host.username }}
 			/>
@@ -61,18 +68,18 @@
 		<p class="text-xs text-muted-foreground">{m.games_saved()}</p>
 	</section>
 {/snippet}
-<ToggleGroup.Root
-	type="single"
-	variant="outline"
-	value={panel}
-	onValueChange={(value) => {
-		if (value === 'players' || value === 'rules') panel = value;
-	}}
-	aria-label={m.lobby_view()}
-	class="w-full"
-	><ToggleGroup.Item class="min-h-12 flex-1" value="players">{m.lobby_players()}</ToggleGroup.Item
-	><ToggleGroup.Item class="min-h-12 flex-1" value="rules">{m.rules_title()}</ToggleGroup.Item
-	></ToggleGroup.Root
->
+{#if readOnly}{@render players()}{:else}<ToggleGroup.Root
+		type="single"
+		variant="outline"
+		value={panel}
+		onValueChange={(value) => {
+			if (value === 'players' || value === 'rules') panel = value;
+		}}
+		aria-label={m.lobby_view()}
+		class="w-full"
+		><ToggleGroup.Item class="min-h-12 flex-1" value="players">{m.lobby_players()}</ToggleGroup.Item
+		><ToggleGroup.Item class="min-h-12 flex-1" value="rules">{m.rules_title()}</ToggleGroup.Item
+		></ToggleGroup.Root
+	>
 
-<GameRules {game} {panel} {players} />
+	<GameRules {game} {panel} {players} />{/if}

@@ -2,7 +2,7 @@ import type { BrowserContext } from '@playwright/test';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { convexTest } from 'convex-test';
 import { makeFunctionReference } from 'convex/server';
-import type { Value } from 'convex/values';
+import { ConvexError, type Value } from 'convex/values';
 import { exportPKCS8, generateKeyPair, jwtVerify } from 'jose';
 import schema from '../../src/convex/schema';
 import { scriptedMath } from './controlled-random';
@@ -80,12 +80,13 @@ export async function authBackend(context: BrowserContext) {
 					try {
 						const value = await session().query(makeFunctionReference<'query'>(path), args);
 						return { type: 'QueryUpdated', queryId, value, logLines: [], journal: null };
-					} catch {
+					} catch (error) {
+						// A ConvexError's data reaches the client, as a deployment sends it.
 						return {
 							type: 'QueryFailed',
 							queryId,
-							errorMessage: 'Sign in to continue',
-							errorData: 'Sign in to continue',
+							errorMessage: String(error),
+							...(error instanceof ConvexError && { errorData: error.data }),
 							logLines: [],
 							journal: null
 						};
@@ -108,10 +109,11 @@ export async function authBackend(context: BrowserContext) {
 		const pending = () => work;
 		refreshPeers.add(refresh);
 		socketWork.add(pending);
+		// A closed socket's work still counts until it finishes, so `settled` waits for it.
 		const forget = () => {
 			openSockets.delete(close);
 			refreshPeers.delete(refresh);
-			socketWork.delete(pending);
+			void pending().finally(() => socketWork.delete(pending));
 		};
 		const close = () => {
 			forget();
@@ -256,6 +258,11 @@ export async function authBackend(context: BrowserContext) {
 			const held = new Promise<void>((resolve) => (reached = resolve));
 			queryPause = { udfPath, reached, until: new Promise<void>((resolve) => (resume = resolve)) };
 			return { held, resume };
+		},
+		// Changes data directly, for states no public command reaches, and pushes it to every client.
+		async edit(change: Parameters<typeof backend.run>[0]) {
+			await backend.run(change);
+			for (const peer of refreshPeers) peer();
 		},
 		mutationCalls(udfPath: string) {
 			return mutationCalls.get(udfPath) ?? 0;

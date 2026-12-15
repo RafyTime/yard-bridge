@@ -5,6 +5,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { updates } from '#lib/updates.svelte.js';
+	import { useOffline } from '#lib/offline.svelte.js';
 	import { api } from '../../../convex/_generated/api';
 	import type { Game, Round, SeatId } from '../../round/copy';
 	import { appear } from '../../round/motion';
@@ -12,14 +13,18 @@
 	let {
 		game,
 		table,
-		banner = false
+		banner = false,
+		readOnly = false
 	}: {
 		game: Game;
 		table: Round;
 		/** Just the open abandonment vote, as a banner on the table. */
 		banner?: boolean;
+		/** Shows a saved table: every action waits for a fresh authorized sync. */
+		readOnly?: boolean;
 	} = $props();
 	const client = useConvexClient();
+	const offline = useOffline();
 	// Seats neither Eliminated nor removed; only they decide on abandoning the Game.
 	const inPlay = $derived(
 		game.seats.filter((seat) => seat.eliminatedInRound === null && seat.removedInRound === null)
@@ -32,15 +37,25 @@
 	let confirming = $state<{ key: ConfirmKey; roundId: Round['id'] } | null>(null);
 	const confirmed = $derived(confirming?.roundId === table.id ? confirming.key : null);
 	let intervening = $state(false);
+	const frozen = $derived(intervening || readOnly);
 	let failed = $state(false);
 	async function intervene(action: () => Promise<null>) {
-		if (intervening) return;
+		if (frozen) return;
 		intervening = true;
 		failed = false;
+		const interrupted = offline.watchInterruption();
 		try {
-			await updates.holdDuring('unresolved-move', action);
+			// The connection may have dropped while waiting for the update lock; nothing is queued.
+			await updates.holdDuring('unresolved-move', async () => {
+				if (offline.canSend()) await action();
+			});
 			confirming = null;
 		} catch (failure) {
+			// As with moves, the server's table settles an intervention the connection interrupted.
+			if (interrupted()) {
+				console.warn('Intervention was interrupted', failure);
+				return;
+			}
 			console.error('Intervention failed', failure);
 			failed = true;
 		} finally {
@@ -66,7 +81,7 @@
 				<Button
 					variant="destructive"
 					class="min-h-11 flex-1"
-					disabled={intervening}
+					disabled={frozen}
 					onclick={() => intervene(action)}
 					>{intervening ? m.auth_working() : m.intervene_confirm()}</Button
 				>
@@ -83,6 +98,7 @@
 	{:else}<Button
 			variant="outline"
 			class="min-h-11 w-full justify-start gap-3"
+			disabled={readOnly}
 			onclick={() => (confirming = { key, roundId: table.id })}
 			>{#if seat}<PlayerAvatar
 					username={seat.username}
@@ -169,7 +185,7 @@
 	{#if votes.length}<Button
 			variant="ghost"
 			class="min-h-11"
-			disabled={intervening}
+			disabled={frozen}
 			onclick={() =>
 				intervene(() =>
 					client.mutation(api.interventions.abandon, { gameId: game.id, abandon: false })

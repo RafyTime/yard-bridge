@@ -22,9 +22,6 @@
 	const offline = useOffline();
 	// A held session without a fresh sync reads the views this browser saved for its account.
 	const savedOnly = $derived(offline.readOnly && offline.account !== null && !offering);
-	const needsConnection = $derived(
-		page.url.searchParams.has('game') || page.url.searchParams.has('invite')
-	);
 	// A Game past its lobby fills the screen as the Round table. Games reads the same subscription.
 	const gameId = $derived(
 		page.url.searchParams.has('invite')
@@ -34,10 +31,23 @@
 	const game = useQuery(api.games.view, () =>
 		auth.isAuthenticated && gameId ? { gameId } : 'skip'
 	);
+	// The last Game opened live stays saved to read offline.
+	// The claim outlasts a dropped connection: reconnecting isn't opening the Game again.
+	const openedId = $derived(game.data?.id ?? null);
+	$effect(() => {
+		if (openedId) return offline.open(openedId);
+	});
+	const saved = $derived(savedOnly ? offline.savedGame(gameId) : null);
+	// Only the saved Game has a view to read without a connection.
+	const needsConnection = $derived(page.url.searchParams.has('invite') || (!!gameId && !saved));
 	const table = $derived(
-		auth.isAuthenticated && !offering && !savedOnly && game.data?.status !== 'lobby'
-			? game.data
-			: undefined
+		savedOnly
+			? saved?.round
+				? saved.view
+				: undefined
+			: auth.isAuthenticated && !offering && game.data?.status !== 'lobby'
+				? game.data
+				: undefined
 	);
 	const account = $derived({
 		signedIn: auth.isAuthenticated || savedOnly,

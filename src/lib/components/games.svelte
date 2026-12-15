@@ -23,6 +23,8 @@
 	const list = $derived(offline.readOnly ? (offline.saved?.games ?? []) : games.data);
 	const gameId = $derived(page.url.searchParams.get('game') as Id<'games'> | null);
 	const game = useQuery(api.games.view, () => (gameId ? { gameId } : 'skip'));
+	// Without a fresh sync the Game is the saved one; the page shows it only when it is saved.
+	const shown = $derived(offline.readOnly ? offline.savedGame(gameId)?.view : game.data);
 	let name = $state('');
 	let creating = $state(false);
 	// A form opened before the connection dropped waits, hidden, until it returns.
@@ -63,18 +65,21 @@
 					aria-hidden="true"
 				/>{m.games_back()}</Button
 			>
-			{#if game.data}
-				<h2 id="games-heading" class="text-2xl font-semibold break-words">{game.data.name}</h2>
+			{#if shown}
+				<h2 id="games-heading" class="text-2xl font-semibold break-words">{shown.name}</h2>
 			{/if}
 		</div>
-		{#if game.error}<p role="alert">{m.games_unavailable()}</p>
-		{:else if game.data}
-			<p class="text-sm text-muted-foreground">
-				{game.data.isHost ? m.games_host() : m.games_seated()}
+		{#if game.error && !offline.readOnly}<p role="alert">{m.games_unavailable()}</p>
+		{:else if shown}
+			<p class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+				<!-- A saved view names the Game's status, which the live lobby's controls show. -->
+				{#if offline.readOnly && shown.status === 'lobby'}<Badge variant="secondary"
+						>{m.games_lobby()}</Badge
+					>{/if}{shown.isHost ? m.games_host() : m.games_seated()}
 			</p>
 			<!-- A Game past its lobby opens as the Round table, which the page shows in place of this. -->
-			{#if game.data.status === 'lobby'}
-				{#key game.data.id}<GameLobby game={game.data} />{/key}
+			{#if shown.status === 'lobby'}
+				{#key shown.id}<GameLobby game={shown} readOnly={offline.readOnly} />{/key}
 			{/if}
 		{:else}<p role="status">{m.games_loading()}</p>{/if}
 	{:else}

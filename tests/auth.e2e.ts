@@ -1,14 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import type { Card } from '../src/convex/cards';
 import { nextBuildHtml } from './fixtures/next-build';
-import {
-	openAccount,
-	signInAs,
-	signOut,
-	switchAccount,
-	test,
-	type Backend
-} from './fixtures/session';
+import { openAccount, signInAs, signOut, switchAccount, test } from './fixtures/session';
 import {
 	card,
 	cards,
@@ -17,15 +9,14 @@ import {
 	orderedDeck,
 	shuffleValues
 } from './fixtures/controlled-random';
-
-// Saves a username from the account sheet, as a player would.
-async function setUsername(page: Page, username: string) {
-	const account = await openAccount(page);
-	await account.getByLabel('Username', { exact: true }).fill(username);
-	await account.getByLabel('Username', { exact: true }).press('Enter');
-	await page.keyboard.press('Escape');
-	await expect(account).toHaveCount(0);
-}
+import {
+	invitationLink,
+	reviewRules,
+	roundStatus,
+	seatGuest,
+	setUsername,
+	startRound
+} from './fixtures/game';
 
 // Reads the username on the Seat row that shows `label` (a badge or Seat number).
 function seatIdentity(page: Page, label: string) {
@@ -37,17 +28,6 @@ function seatIdentity(page: Page, label: string) {
 		.first();
 }
 
-async function reviewRules(page: Page) {
-	const review = page.getByRole('button', { name: 'Review and start', exact: true });
-	const ready = page.getByRole('button', { name: 'I have reviewed these rules', exact: true });
-	await expect(review.or(ready).first()).toBeVisible();
-	if (await review.isVisible()) await review.click();
-	await ready.click();
-	await expect(ready).toHaveCount(0);
-	if (await page.getByRole('dialog').count())
-		await page.getByRole('button', { name: 'Close', exact: true }).click();
-}
-
 // Holds back the browser's own install prompt so each test chooses the install route it sees.
 async function blockNativeInstallPrompt(page: Page) {
 	await page.addInitScript(() =>
@@ -55,14 +35,6 @@ async function blockNativeInstallPrompt(page: Page) {
 			if (event.isTrusted) event.stopImmediatePropagation();
 		})
 	);
-}
-
-// Opens the current Game's invitation sheet and returns its link.
-async function invitationLink(page: Page) {
-	await page.getByRole('button', { name: 'Get invitation link' }).click();
-	const link = await page.getByLabel('Invitation link', { exact: true }).inputValue();
-	await page.getByRole('button', { name: 'Done', exact: true }).click();
-	return link;
 }
 
 test('email code signs in, returns after reload and reopening, then signs out', async ({
@@ -915,54 +887,6 @@ test('Rules drafts follow clean updates, require explicit conflict reload, and s
 	await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
 });
 
-// Seats Rafy as Host and Mila as guest in a new Game, both ready, and returns to Rafy's account.
-// `configure` changes the Table rules before anyone reviews them.
-async function seatGuest(
-	page: Page,
-	backend: Backend,
-	name: string,
-	configure?: (page: Page) => Promise<void>
-) {
-	await page.goto('/');
-	await signInAs(page, backend, 'host@example.com');
-	await setUsername(page, 'Rafy');
-	await page.getByRole('button', { name: 'New game', exact: true }).click();
-	await page.getByLabel('Game name').fill(name);
-	await page.getByRole('button', { name: 'Create private game' }).click();
-	if (configure) {
-		await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
-		await configure(page);
-		await page.getByRole('button', { name: 'Apply rules', exact: true }).click();
-		await page.getByRole('radio', { name: 'Players', exact: true }).click();
-	}
-	const invitation = await invitationLink(page);
-	const gameURL = page.url();
-	await switchAccount(page, backend, invitation, 'guest@example.com');
-	await setUsername(page, 'Mila');
-	await page.getByRole('button', { name: 'Request a seat', exact: true }).click();
-	await switchAccount(page, backend, gameURL, 'host@example.com');
-	await page.getByRole('button', { name: 'Approve', exact: true }).click();
-	await reviewRules(page);
-	await switchAccount(page, backend, invitation, 'guest@example.com');
-	await reviewRules(page);
-	await switchAccount(page, backend, gameURL, 'host@example.com');
-	return gameURL;
-}
-
-// Deals `deck` with Rafy as the starter.
-async function startRound(page: Page, backend: Backend, deck: Card[]) {
-	backend.scriptNextRound([...shuffleValues(orderedDeck, deck), choice(0, 2)]);
-	await page.getByRole('button', { name: 'Review and start', exact: true }).click();
-	await page.getByRole('button', { name: 'Start first round', exact: true }).click();
-}
-
-// The status line above the hand.
-const roundStatus = (page: Page) =>
-	page
-		.getByRole('region', { name: /^(Your hand|Ваші карти)$/ })
-		.getByRole('status')
-		.first();
-
 // Opens the recent-moves sheet from the last-move pill on a phone and returns its lines.
 async function recentMoves(page: Page, name = 'Recent moves') {
 	const pill = page.getByRole('button', { name: new RegExp(`^${name}: `) });
@@ -1296,9 +1220,10 @@ test('an Ace cancels an incoming 7 when the Table rules allow it', async ({ page
 	// Five sign-ins across two accounts; Firefox needs more than the default budget.
 	test.slow();
 	await page.setViewportSize({ width: 390, height: 844 });
-	const gameURL = await seatGuest(page, backend, 'Ace table', (page) =>
-		page.getByRole('radio', { name: 'Cancel incoming effect', exact: true }).click()
-	);
+	const gameURL = await seatGuest(page, backend, 'Ace table', {
+		configure: (page) =>
+			page.getByRole('radio', { name: 'Cancel incoming effect', exact: true }).click()
+	});
 	// Rafy opens 9♥ and Mila answers with 7♥, which Rafy's A♣ can cancel.
 	await startRound(
 		page,

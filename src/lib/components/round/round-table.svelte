@@ -16,6 +16,7 @@
 		SmartPhone01Icon
 	} from '@hugeicons/core-free-icons';
 	import AccountMenu from '#lib/components/account-menu.svelte';
+	import ConnectionStatus from '#lib/components/connection-status.svelte';
 	import GameRules from '#lib/components/game-rules.svelte';
 	import PlayerAvatar from '#lib/components/player-avatar.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -24,6 +25,7 @@
 	import { cn } from '#lib/utils.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { updates } from '#lib/updates.svelte.js';
+	import { useOffline } from '#lib/offline.svelte.js';
 	import { api } from '../../../convex/_generated/api';
 	import { cardKey, sameCard, type Card, type Suit } from '../../../convex/cards';
 	import { batchProblem } from '../../../convex/roundTurns';
@@ -54,6 +56,11 @@
 	// A derived id, so a Game update with the same id keeps the subscription.
 	const gameId = $derived(game.id);
 	const round = useQuery(api.rounds.view, () => ({ gameId }));
+	// Without a fresh authorized sync the table is the saved one, and every command waits.
+	const offline = useOffline();
+	const data = $derived(
+		offline.readOnly ? (offline.savedGame(gameId)?.round ?? undefined) : round.data
+	);
 	const opponents = $derived(game.seats.filter((seat) => seat.id !== game.viewerSeatId));
 
 	// The ordered group being arranged and the Jack's suit; both belong to one Round version and
@@ -65,9 +72,7 @@
 		suit: Suit | null;
 	}>({ roundId: null, version: -1, cards: [], suit: null });
 	const current = $derived(
-		round.data && selection.roundId === round.data.id && selection.version === round.data.version
-			? selection
-			: null
+		data && selection.roundId === data.id && selection.version === data.version ? selection : null
 	);
 	const chosen = $derived(current?.cards ?? []);
 	const jackSuit = $derived(current?.suit ?? null);
@@ -77,6 +82,7 @@
 
 	let moving = $state(false);
 	let moveError = $state(false);
+	const frozen = $derived(moving || offline.readOnly);
 	type Command =
 		| { kind: 'play'; suit?: Suit }
 		| { kind: 'chooseSuit'; suit: Suit }
@@ -86,13 +92,18 @@
 		| { kind: 'vote'; continue: boolean }
 		| { kind: 'next' };
 	// Turn commands carry the viewed version, so a move chosen from an outdated table is rejected.
+	// Moves are never queued offline. One the connection interrupted is settled by the server's
+	// table on reconnect, so its outcome there isn't reported as a failure.
 	async function move(table: Round, command: Command) {
-		if (moving) return;
+		if (frozen) return;
 		moving = true;
 		moveError = false;
+		const interrupted = offline.watchInterruption();
 		const turn = { roundId: table.id, expectedVersion: table.version };
 		try {
 			await updates.holdDuring('unresolved-move', async () => {
+				// The table freezes; the server's state settles what happens next.
+				if (!offline.canSend()) return;
 				switch (command.kind) {
 					case 'play':
 						await client.mutation(api.rounds.play, { ...turn, cards: chosen, suit: command.suit });
@@ -119,6 +130,10 @@
 			});
 		} catch (failure) {
 			// Server reasons are English-only, so players see a localized generic message.
+			if (interrupted()) {
+				console.warn(`Round ${command.kind} was interrupted`, failure);
+				return;
+			}
 			console.error(`Round ${command.kind} failed`, failure);
 			moveError = true;
 		} finally {
@@ -129,9 +144,7 @@
 	// A Round in play here keeps every tab on this build; commands hold their own block until their
 	// outcome, even if the table closes first. An active Game's Round counts as in play while it
 	// loads, so opening the table leaves no gap.
-	const live = $derived(
-		game.status === 'active' && (round.data === undefined || round.data.result === null)
-	);
+	const live = $derived(game.status === 'active' && (data === undefined || data.result === null));
 	$effect(() => {
 		if (live) return updates.hold('live-round');
 	});
@@ -183,7 +196,7 @@
 	}
 	// Before render, so a fresh result is held back from its very first frame.
 	$effect.pre(() => {
-		const table = round.data;
+		const table = data;
 		if (!table) return;
 		untrack(() => {
 			const previous = synced;
@@ -231,7 +244,7 @@
 	}
 	// While the result waits, the status line names the final move instead of the outcome.
 	const status = $derived.by((): Status | undefined => {
-		const table = round.data;
+		const table = data;
 		if (!table) return undefined;
 		const last = table.recentMoves[0];
 		if (holdingResult && last)
@@ -241,7 +254,7 @@
 	// When an opponent takes cards, card backs fly from the draw pile to their Seat.
 	let seen: { roundId: Round['id']; version: number; counts: Map<SeatId, number> } | null = null;
 	$effect(() => {
-		const table = round.data;
+		const table = data;
 		if (!table) return;
 		const counts = new Map(table.seats.map((seat) => [seat.seatId, seat.cardCount]));
 		untrack(() => {
@@ -316,7 +329,7 @@
 			<h2 class="font-semibold">{m.lobby_players()}</h2>
 			<ul class="flex flex-col gap-3">
 				{#each game.seats as seat (seat.id)}
-					{@const held = round.data?.seats.find((item) => item.seatId === seat.id)}
+					{@const held = data?.seats.find((item) => item.seatId === seat.id)}
 					<li class={cn('flex items-center gap-2', !held && 'opacity-50')}>
 						<PlayerAvatar username={seat.username} avatar={seat.avatar} />
 						<p class="min-w-0 flex-1 text-sm">
@@ -337,7 +350,7 @@
 				{/each}
 			</ul>
 		</section>
-		{#if round.data}<TableControls {game} table={round.data} />{/if}
+		{#if data}<TableControls {game} table={data} readOnly={offline.readOnly} />{/if}
 	</aside>
 
 	<div class="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -351,8 +364,8 @@
 			>
 			<div class="min-w-0 flex-1 px-1">
 				<h1 class="truncate leading-tight font-semibold">{game.name}</h1>
-				{#if round.data}<p class="text-xs text-muted-foreground">
-						{m.round_subtitle({ number: round.data.number, cutoff: game.rules.scoreCutoff })}
+				{#if data}<p class="text-xs text-muted-foreground">
+						{m.round_subtitle({ number: data.number, cutoff: game.rules.scoreCutoff })}
 					</p>{/if}
 			</div>
 			<Button
@@ -372,10 +385,12 @@
 			<AccountMenu {...account} />
 		</header>
 
-		{#if round.error}<p role="alert" class="p-4">{m.round_load_error()}</p>
-		{:else if !round.data}<p role="status" class="p-4">{m.round_loading()}</p>
+		<!-- The table shows the saved state, dated, until a fresh authorized sync. -->
+		<div class="flex justify-center px-3"><ConnectionStatus /></div>
+		{#if round.error && !offline.readOnly}<p role="alert" class="p-4">{m.round_load_error()}</p>
+		{:else if !data}<p role="status" class="p-4">{m.round_loading()}</p>
 		{:else}
-			{@const table = round.data}
+			{@const table = data}
 			<!-- The result shows once the final move has landed (see `land`). -->
 			{@const result = holdingResult ? null : table.result}
 			{@const winner = result && winnerOf(result)}
@@ -602,7 +617,7 @@
 							{/key}
 						{/if}
 					</div>
-					<TableControls {game} {table} banner />
+					<TableControls {game} {table} banner readOnly={offline.readOnly} />
 				</div>
 
 				<!-- The bottom panel: status, hand and moves within thumb reach (#58). -->
@@ -715,14 +730,14 @@
 														<Button
 															class="min-h-12 flex-1 text-base short:min-h-11"
 															onclick={() => move(table, { kind: 'vote', continue: true })}
-															disabled={moving}
+															disabled={frozen}
 															>{moving ? m.auth_working() : m.round_decision_continue()}</Button
 														>
 														<Button
 															variant="outline"
 															class="min-h-12 short:min-h-11"
 															onclick={() => move(table, { kind: 'vote', continue: false })}
-															disabled={moving}>{m.round_decision_end()}</Button
+															disabled={frozen}>{m.round_decision_end()}</Button
 														>
 													</div>
 												{:else}<p class="text-sm">{m.round_decision_others()}</p>{/if}
@@ -731,7 +746,7 @@
 											<Button
 												class="min-h-12 w-full text-base short:min-h-11"
 												onclick={() => move(table, { kind: 'next' })}
-												disabled={moving}>{moving ? m.auth_working() : m.round_next()}</Button
+												disabled={frozen}>{moving ? m.auth_working() : m.round_next()}</Button
 											>
 										{:else}<p class="flex items-center gap-2 text-sm text-muted-foreground">
 												{m.round_next_waiting()}{@render dots('pt-1')}
@@ -745,7 +760,7 @@
 										{chosen}
 										drawn={table.drawnCard}
 										{isTurn}
-										disabled={moving}
+										disabled={frozen}
 										selectable={(card) => canSelect(table, card)}
 										from={() => drawPile}
 										ontoggle={(card) => toggle(table, card)}
@@ -758,11 +773,11 @@
 													<SuitPicker
 														bind:value={() => jackSuit, (suit) => select(table, [], suit)}
 														label={m.round_pick_suit()}
-														disabled={moving}
+														disabled={frozen}
 													/>
 													<Button
 														class="min-h-12 text-base short:min-h-11"
-														disabled={moving || !jackSuit}
+														disabled={frozen || !jackSuit}
 														onclick={() =>
 															jackSuit && move(table, { kind: 'chooseSuit', suit: jackSuit })}
 														>{moving ? m.auth_working() : m.round_confirm_suit()}</Button
@@ -773,7 +788,7 @@
 														<Button
 															class="min-h-12 flex-1 text-base short:min-h-11"
 															onclick={() => move(table, { kind: 'accept' })}
-															disabled={moving}
+															disabled={frozen}
 															>{moving
 																? m.auth_working()
 																: count
@@ -784,7 +799,7 @@
 																variant="outline"
 																class="min-h-12 flex-1 text-base short:min-h-11"
 																onclick={() => move(table, { kind: 'cancel', card: ace })}
-																disabled={moving}
+																disabled={frozen}
 																>{m.round_cancel_with({ card: cardLabel(ace) })}</Button
 															>{/each}
 													</div>
@@ -793,7 +808,7 @@
 															<SuitPicker
 																bind:value={() => jackSuit, (suit) => select(table, chosen, suit)}
 																label={m.round_pick_suit()}
-																disabled={moving}
+																disabled={frozen}
 															/>
 														</div>{/if}
 													{#if !table.playable.length && !chosen.length && table.canDraw}
@@ -801,12 +816,12 @@
 														<Button
 															class="min-h-12 text-base short:min-h-11"
 															onclick={() => move(table, { kind: 'draw' })}
-															disabled={moving}>{moving ? m.auth_working() : m.round_draw()}</Button
+															disabled={frozen}>{moving ? m.auth_working() : m.round_draw()}</Button
 														>
 													{:else}<div class="flex gap-2">
 															<Button
 																class="min-h-12 flex-[2] text-base short:min-h-11"
-																disabled={moving || !ready || (needsSuit && !jackSuit)}
+																disabled={frozen || !ready || (needsSuit && !jackSuit)}
 																onclick={() =>
 																	move(table, {
 																		kind: 'play',
@@ -834,7 +849,7 @@
 																				variant="outline"
 																				class="min-h-12 text-base short:min-h-11"
 																				onclick={() => move(table, { kind: 'draw' })}
-																				disabled={moving}>{m.round_draw()}</Button
+																				disabled={frozen}>{m.round_draw()}</Button
 																			>
 																		</div>{/if}
 																</div>{/if}
@@ -869,7 +884,7 @@
 	<aside class="hidden flex-col gap-6 overflow-y-auto border-l p-4 lg:flex">
 		<section class="flex flex-col gap-3">
 			<h2 class="font-semibold">{m.round_recent()}</h2>
-			{#if round.data}{@render feed(round.data)}{/if}
+			{#if data}{@render feed(data)}{/if}
 		</section>
 		<Collapsible.Root>
 			<Collapsible.Trigger
@@ -901,11 +916,11 @@
 	<p class="text-sm text-muted-foreground">{m.round_rotate_hint()}</p>
 </div>
 
-{#if round.data}
-	{@const table = round.data}
+{#if data}
+	{@const table = data}
 	{#snippet feedBody()}{@render feed(table)}{/snippet}
 	{#snippet rulesBody()}<GameRules {game} />{/snippet}
-	{#snippet menuBody()}<TableControls {game} {table} />{/snippet}
+	{#snippet menuBody()}<TableControls {game} {table} readOnly={offline.readOnly} />{/snippet}
 	{#snippet breakdownBody()}{#if table.result}<RoundBreakdown
 				{game}
 				result={table.result}
