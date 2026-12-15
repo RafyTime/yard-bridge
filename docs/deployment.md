@@ -42,7 +42,8 @@ for domain and Resend setup history.
 ## PWA release checks
 
 The service worker caches the app shell in English, Spanish, and Ukrainian.
-Game data and commands require a connection. On the hosted HTTPS origin, check
+Offline, players can read their profile, recent Games and the last opened Game; every
+command requires a connection. On the hosted HTTPS origin, check
 installation and offline reload in each locale. Close all app tabs before reopening
 to verify a service-worker update. Check that the app also opens after Railway
 sleeps.
