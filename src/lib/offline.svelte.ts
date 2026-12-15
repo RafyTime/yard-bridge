@@ -215,8 +215,9 @@ class Offline {
 	}
 
 	/**
-	 * Whether a command may be sent now. Check it right before sending: a command waiting for the
-	 * update lock may find the connection gone, and the Convex client would queue it until reconnect.
+	 * Whether a command may be sent now. Check it right before sending, with `watchInterruption`: a
+	 * command waiting for the update lock may find the connection gone, and the Convex client would
+	 * queue it until reconnect.
 	 */
 	canSend() {
 		return !this.readOnly && this.#client.connectionState().isWebSocketConnected;

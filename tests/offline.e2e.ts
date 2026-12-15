@@ -236,37 +236,43 @@ test('an interrupted move and revoked access settle from the server', async ({
 	const hand = page.getByRole('list', { name: 'Your hand', exact: true });
 	await expect(roundStatus(page)).toContainText('Your turn.');
 
-	// A move still waiting for the update lock when the connection drops is never sent. The lock
-	// is taken from the Game list, since the live Round holds it shared.
-	await page.getByRole('link', { name: 'Your games', exact: true }).click();
-	await page.evaluate(
-		() =>
-			new Promise<void>((taken) => {
-				void navigator.locks.request('yard-bridge:play', () => {
-					taken();
-					return new Promise<void>((release) => Object.assign(window, { releaseGate: release }));
-				});
-			})
-	);
-	await page.getByRole('link', { name: /Shaky table/ }).click();
+	// A move still waiting for the update lock when the connection drops is never sent, whether the
+	// lock frees while offline or only after reconnecting. The lock is taken from the Game list,
+	// since the live Round holds it shared.
 	const draw = page.getByRole('button', { name: 'Draw', exact: true });
-	await draw.click();
-	await expect
-		.poll(() =>
-			page.evaluate(async () =>
-				(await navigator.locks.query()).pending?.some((lock) => lock.name === 'yard-bridge:play')
+	for (const releaseOnline of [false, true]) {
+		await page.getByRole('link', { name: 'Your games', exact: true }).click();
+		await page.evaluate(
+			() =>
+				new Promise<void>((taken) => {
+					void navigator.locks.request('yard-bridge:play', () => {
+						taken();
+						return new Promise<void>((release) => Object.assign(window, { releaseGate: release }));
+					});
+				})
+		);
+		await page.getByRole('link', { name: /Shaky table/ }).click();
+		await draw.click();
+		await expect
+			.poll(() =>
+				page.evaluate(async () =>
+					(await navigator.locks.query()).pending?.some((lock) => lock.name === 'yard-bridge:play')
+				)
 			)
-		)
-		.toBe(true);
-	await goOffline(context, backend);
-	await expect(page.getByRole('status').filter({ hasText: offlineStatus })).toBeVisible();
-	await page.evaluate(() => (window as Window & { releaseGate?: () => void }).releaseGate?.());
-	backend.reconnect();
-	await context.setOffline(false);
-	await expect(page.getByRole('status').filter({ hasText: 'Back online' })).toBeVisible();
-	await expect(draw).toBeEnabled();
-	await backend.settled();
-	expect(backend.mutationCalls('rounds:draw')).toBe(0);
+			.toBe(true);
+		await goOffline(context, backend);
+		await expect(page.getByRole('status').filter({ hasText: offlineStatus })).toBeVisible();
+		const release = () =>
+			page.evaluate(() => (window as Window & { releaseGate?: () => void }).releaseGate?.());
+		if (!releaseOnline) await release();
+		backend.reconnect();
+		await context.setOffline(false);
+		await expect(page.getByRole('status').filter({ hasText: 'Back online' })).toBeVisible();
+		if (releaseOnline) await release();
+		await expect(draw).toBeEnabled();
+		await backend.settled();
+		expect(backend.mutationCalls('rounds:draw')).toBe(0);
+	}
 
 	// The draw reaches the server, but the connection drops before its answer does.
 	const resume = backend.pauseNextMutation('rounds:draw');

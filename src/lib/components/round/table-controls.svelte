@@ -45,9 +45,9 @@
 		failed = false;
 		const interrupted = offline.watchInterruption();
 		try {
-			// The connection may have dropped while waiting for the update lock; nothing is queued.
+			// As with moves, an action the connection interrupted while waiting for the lock is dropped.
 			await updates.holdDuring('unresolved-move', async () => {
-				if (offline.canSend()) await action();
+				if (!interrupted() && offline.canSend()) await action();
 			});
 			confirming = null;
 		} catch (failure) {

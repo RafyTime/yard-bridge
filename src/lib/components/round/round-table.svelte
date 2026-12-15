@@ -102,8 +102,9 @@
 		const turn = { roundId: table.id, expectedVersion: table.version };
 		try {
 			await updates.holdDuring('unresolved-move', async () => {
-				// The table freezes; the server's state settles what happens next.
-				if (!offline.canSend()) return;
+				// A move the connection interrupted while it waited for the lock is dropped, even if the
+				// connection is back: the table it was chosen on may be gone.
+				if (interrupted() || !offline.canSend()) return;
 				switch (command.kind) {
 					case 'play':
 						await client.mutation(api.rounds.play, { ...turn, cards: chosen, suit: command.suit });
