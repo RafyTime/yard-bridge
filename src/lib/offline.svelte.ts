@@ -1,4 +1,4 @@
-import { getContext, setContext } from 'svelte';
+import { getContext, setContext, untrack } from 'svelte';
 import { browser } from '$app/env';
 import type { ConvexClient } from 'convex/browser';
 import type { FunctionReturnType } from 'convex/server';
@@ -209,6 +209,8 @@ class Offline {
 		if (!account) return;
 		const opened = { account, gameId, at: Date.now() };
 		this.#opened = opened;
+		// Reopening the synced Game starts no new subscription, so record the opening here.
+		untrack(() => this.#saveGame(account));
 		return () => {
 			if (this.#opened === opened) this.#opened = null;
 		};
@@ -353,9 +355,10 @@ class Offline {
 		const same = kept?.view.id === view.id ? kept : null;
 		const opened =
 			this.#opened?.account === account && this.#opened.gameId === view.id ? this.#opened : null;
-		// Only an opening replaces the saved Game; otherwise this refreshes it. A Game this tab left
-		// is still synced until another tab's newer opening reaches it, and must not win meanwhile.
-		const openedAt = same?.openedAt ?? opened?.at;
+		// Only an opening replaces the saved Game or moves its time; otherwise this refreshes it. A
+		// Game this tab left is still synced until another tab's newer opening reaches it, and must
+		// not win meanwhile.
+		const openedAt = opened && (!same || opened.at > same.openedAt) ? opened.at : same?.openedAt;
 		if (openedAt === undefined) return;
 		// Another tab opened a different Game since; that one stays saved.
 		if (kept && !same && kept.openedAt > openedAt) return;
