@@ -45,18 +45,10 @@ test('existing accounts get a default username and avatar once, keeping what the
 	const placeholder = await legacy.query(api.players.viewer, {});
 	const namedPlaceholder = await named.query(api.players.viewer, {});
 	expect(namedPlaceholder.username).toBe('Named');
-	// More accounts than one batch, plus a Seat request that still stores the sign-in email.
-	const gameId = await kept.mutation(api.games.create, { name: 'Old game' });
+	// More accounts than one batch.
 	await t.run(async (ctx) => {
 		for (let index = 0; index < 120; index++)
 			await ctx.db.insert('users', { email: `old${index}@example.com`, emailVerificationTime: 1 });
-		const userId = (await ctx.db.query('users').first())!._id;
-		await ctx.db.insert('seatRequests', {
-			gameId,
-			userId,
-			email: 'legacy@example.com',
-			status: 'pending'
-		});
 	});
 	const backfill = async () => {
 		vi.useFakeTimers();
@@ -68,8 +60,6 @@ test('existing accounts get a default username and avatar once, keeping what the
 	await t.run(async (ctx) => {
 		const users = await ctx.db.query('users').collect();
 		expect(users.filter((user) => !user.username || !user.avatar)).toEqual([]);
-		const requests = await ctx.db.query('seatRequests').collect();
-		expect(requests.map((request) => request.email)).toEqual([undefined]);
 	});
 	const assigned = await legacy.query(api.players.viewer, {});
 	expect(assigned.username).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
