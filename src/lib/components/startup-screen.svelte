@@ -32,29 +32,45 @@
 </main>
 
 <style>
+	/* A quick start never shows the screen: it stays blank until a start runs this long. */
+	main {
+		--reveal: 300ms;
+	}
+	.logo,
+	.wordmark,
+	.status {
+		animation: appear 0s var(--reveal) both;
+	}
+
 	/* Motion only where the player allows it; otherwise the screen is still. */
 	@media (prefers-reduced-motion: no-preference) {
 		.logo,
 		.wordmark,
 		.status {
-			animation: rise 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+			animation: rise 600ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--reveal) both;
 		}
 		.wordmark {
-			animation-delay: 120ms;
+			animation-delay: calc(var(--reveal) + 120ms);
 		}
 		.status {
-			animation-delay: 240ms;
+			animation-delay: calc(var(--reveal) + 240ms);
 		}
 		/* The front card fans out from the back one, like a hand being looked over. */
 		.front {
 			transform-box: fill-box;
 			transform-origin: 30% 100%;
-			animation: fan 2.4s ease-in-out 600ms infinite;
+			animation: fan 2.4s ease-in-out calc(var(--reveal) + 600ms) infinite;
 		}
 		.back {
 			transform-box: fill-box;
 			transform-origin: 70% 100%;
-			animation: fan-back 2.4s ease-in-out 600ms infinite;
+			animation: fan-back 2.4s ease-in-out calc(var(--reveal) + 600ms) infinite;
+		}
+	}
+
+	@keyframes appear {
+		from {
+			opacity: 0;
 		}
 	}
 
