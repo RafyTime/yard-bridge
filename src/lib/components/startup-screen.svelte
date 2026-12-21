@@ -5,9 +5,10 @@
 </script>
 
 <!-- Prerendered in each language, so it is the first paint before the app's scripts run. It
-	covers the screen, so the next one mounts beneath it and shows through as it fades. -->
+	covers the screen, so the next one mounts beneath it and shows through as it fades; taps pass
+	through to it. -->
 <div
-	class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background px-5"
+	class="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background px-5"
 	out:fade={{ duration: prefersReducedMotion.current ? 0 : 250 }}
 >
 	<!-- The app icon, inline so its front card can move; the status names the app. -->

@@ -313,7 +313,8 @@ test('language and appearance apply immediately and survive a reload', async ({
 	await page.emulateMedia({ colorScheme: 'light' });
 	await page.setViewportSize({ width: 320, height: 640 });
 	await page.goto('/');
-	await expect(page.getByText('Yard Bridge', { exact: true })).toBeVisible();
+	// The app bar's wordmark; the startup screen's own may still be fading out above it.
+	await expect(page.locator('header').getByText('Yard Bridge', { exact: true })).toBeVisible();
 	const button = page.getByRole('button', { name: 'Account and settings', exact: true });
 	const size = await button.boundingBox();
 	expect(size!.width).toBeGreaterThanOrEqual(44);
