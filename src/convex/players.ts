@@ -68,39 +68,21 @@ export const initializeAccount = internalMutation({
 });
 
 // New accounts get their profile at sign-in. Run once per deployment for accounts created before
-// Player Profiles: `bunx convex run players:initializeProfiles`. It also clears the sign-in
-// email that older Seat requests stored for the Host. Each run handles one page, then schedules
-// the next, so no transaction reads a whole table.
+// Player Profiles: `bunx convex run players:initializeProfiles`. Each run handles one page, then
+// schedules the next, so no transaction reads a whole table.
 const backfillBatch = 100;
 
 export const initializeProfiles = internalMutation({
-	args: {
-		table: v.optional(v.union(v.literal('users'), v.literal('seatRequests'))),
-		cursor: v.optional(v.union(v.string(), v.null()))
-	},
+	args: { cursor: v.optional(v.union(v.string(), v.null())) },
 	returns: v.null(),
-	handler: async (ctx, { table = 'users', cursor = null }) => {
-		const options = { numItems: backfillBatch, cursor };
-		let next;
-		if (table === 'users') {
-			next = await ctx.db.query('users').paginate(options);
-			for (const user of next.page)
-				if (user.username === undefined || user.avatar === undefined)
-					await initializeProfile(ctx, user._id);
-		} else {
-			next = await ctx.db.query('seatRequests').paginate(options);
-			for (const request of next.page)
-				if (request.email !== undefined)
-					await ctx.db.patch('seatRequests', request._id, { email: undefined });
-		}
+	handler: async (ctx, { cursor = null }) => {
+		const next = await ctx.db.query('users').paginate({ numItems: backfillBatch, cursor });
+		for (const user of next.page)
+			if (user.username === undefined || user.avatar === undefined)
+				await initializeProfile(ctx, user._id);
 		if (!next.isDone)
 			await ctx.scheduler.runAfter(0, internal.players.initializeProfiles, {
-				table,
 				cursor: next.continueCursor
-			});
-		else if (table === 'users')
-			await ctx.scheduler.runAfter(0, internal.players.initializeProfiles, {
-				table: 'seatRequests'
 			});
 		return null;
 	}

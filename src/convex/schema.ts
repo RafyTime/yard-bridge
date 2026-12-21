@@ -100,9 +100,6 @@ export default defineSchema({
 	seatRequests: defineTable({
 		gameId: v.id('games'),
 		userId: v.id('users'),
-		// Legacy: sign-in email is no longer shared with the Host. `initializeProfiles` clears it;
-		// drop the field once deployments have run it.
-		email: v.optional(v.string()),
 		status: v.union(v.literal('pending'), v.literal('rejected'))
 	})
 		.index('by_gameId', ['gameId'])
