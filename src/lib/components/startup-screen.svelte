@@ -6,7 +6,7 @@
 
 <!-- Prerendered in each language, so it is the first paint before the app's scripts run. It
 	covers the screen, so the next one mounts beneath it and shows through as it fades. -->
-<main
+<div
 	class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background px-5"
 	out:fade={{ duration: prefersReducedMotion.current ? 0 : 250 }}
 >
@@ -29,11 +29,11 @@
 	</svg>
 	<p class="wordmark text-4xl font-bold tracking-tight" aria-hidden="true">Yard Bridge</p>
 	<p role="status" class="status text-sm text-muted-foreground">{m.app_starting()}</p>
-</main>
+</div>
 
 <style>
 	/* A quick start never shows the screen: it stays blank until a start runs this long. */
-	main {
+	div {
 		--reveal: 300ms;
 	}
 	.logo,
