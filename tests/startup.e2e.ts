@@ -8,11 +8,11 @@ test.describe('before the app runs', () => {
 		await page.goto('/es/');
 		await expect(page.getByText('Yard Bridge', { exact: true })).toBeVisible();
 		await expect(page.getByRole('status')).toHaveText('Preparando Yard Bridge…');
-		await expect(page.getByLabel('Email address')).toHaveCount(0);
+		await expect(page.getByRole('textbox')).toHaveCount(0);
 	});
 });
 
-test('a reload while signed in shows Games while the session is checked', async ({
+test('a reload while signed in shows Games before the server confirms the account', async ({
 	page,
 	backend
 }) => {
@@ -23,6 +23,7 @@ test('a reload while signed in shows Games while the session is checked', async 
 	await viewer.held;
 	await expect(page.getByRole('heading', { name: 'Your unfinished games' })).toBeVisible();
 	await expect(page.getByRole('status').filter({ hasText: 'Loading games…' })).toBeVisible();
+	await expect(page.getByText('Starting Yard Bridge…')).toHaveCount(0);
 	viewer.resume();
 	await expect(page.getByText('No unfinished games yet. Create your first table.')).toBeVisible();
 	await expect(page.getByRole('status').filter({ hasText: 'Loading games…' })).toHaveCount(0);

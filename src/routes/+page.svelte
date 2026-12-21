@@ -54,12 +54,7 @@
 	const signedIn = $derived(auth.token !== null);
 	const account = $derived({
 		signedIn,
-		// The saved Player Profile stands in until the live one arrives.
-		viewer: savedOnly
-			? (offline.saved?.profile ?? null)
-			: signedIn
-				? (viewer.data ?? offline.saved?.profile ?? null)
-				: null,
+		viewer: savedOnly ? (offline.saved?.profile ?? null) : signedIn ? (viewer.data ?? null) : null,
 		readOnly: offline.readOnly
 	});
 </script>
@@ -70,8 +65,8 @@
 	<!-- Keyed, so another Game's table starts with fresh selections and animations. -->
 	{#key table.id}<RoundTable game={table} {account} />{/key}
 	<h2 class="sr-only">{m.auth_signed_in()}</h2>
-{:else if auth.isLoading && auth.token === null}
-	<!-- Only while the browser looks for a held session; prerendering paints this. -->
+{:else if auth.isLoading && !signedIn}
+	<!-- Only while the browser reads its held session from storage; prerendering paints this. -->
 	<StartupScreen />
 {:else}
 	<main class="flex min-h-svh flex-col items-center gap-6 px-5 py-4">
@@ -105,7 +100,7 @@
 					<p role="alert">{m.auth_identity_error()}</p>
 				{:else}
 					<h2 class="sr-only">{m.auth_signed_in()}</h2>
-					<!-- Games' queries wait until the client has handed the held session to Convex. -->
+					<!-- Games' queries wait until the held session is handed to the Convex client. -->
 					{#if auth.isAuthenticated}<Games />{:else}<p role="status">{m.games_loading()}</p>{/if}
 				{/if}
 			{:else}
