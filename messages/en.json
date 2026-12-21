@@ -22,7 +22,7 @@
 	"auth_send_error": "Could not send a code. Check your connection and try again.",
 	"auth_code_error": "That code is invalid or has expired. Try again or request a new code.",
 	"auth_verify_error": "Could not check the code. Check your connection and try again.",
-	"auth_loading": "Checking your session…",
+	"app_starting": "Starting Yard Bridge…",
 	"auth_signed_in": "You are signed in",
 	"auth_sign_out": "Sign out",
 	"auth_sign_out_error": "Could not sign out. Please try again.",
