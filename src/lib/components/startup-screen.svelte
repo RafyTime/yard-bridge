@@ -1,9 +1,15 @@
 <script lang="ts">
+	import { fade } from 'svelte/transition';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import * as m from '#lib/paraglide/messages.js';
 </script>
 
-<!-- Prerendered in each language, so it is the first paint before the app's scripts run. -->
-<main class="flex min-h-svh flex-col items-center justify-center gap-3 px-5">
+<!-- Prerendered in each language, so it is the first paint before the app's scripts run. It
+	covers the screen, so the next one mounts beneath it and shows through as it fades. -->
+<main
+	class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background px-5"
+	out:fade={{ duration: prefersReducedMotion.current ? 0 : 250 }}
+>
 	<!-- The app icon, inline so its front card can move; the status names the app. -->
 	<svg
 		class="logo mb-3 size-24 rounded-3xl shadow-lg"
