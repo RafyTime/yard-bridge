@@ -4,6 +4,7 @@
 	import RoundTable from '#lib/components/round/round-table.svelte';
 	import AppBar from '#lib/components/app-bar.svelte';
 	import SignIn from '#lib/components/sign-in.svelte';
+	import StartupScreen from '#lib/components/startup-screen.svelte';
 	import UpdateAction from '#lib/components/update-action.svelte';
 	import ConnectionRequired from '#lib/components/connection-required.svelte';
 	import ConnectionStatus from '#lib/components/connection-status.svelte';
@@ -49,13 +50,11 @@
 				? game.data
 				: undefined
 	);
+	// A held session shows as signed in while the server checks it; a rejected one signs out.
+	const signedIn = $derived(auth.token !== null);
 	const account = $derived({
-		signedIn: auth.isAuthenticated || savedOnly,
-		viewer: savedOnly
-			? (offline.saved?.profile ?? null)
-			: auth.isAuthenticated
-				? (viewer.data ?? null)
-				: null,
+		signedIn,
+		viewer: savedOnly ? (offline.saved?.profile ?? null) : signedIn ? (viewer.data ?? null) : null,
 		readOnly: offline.readOnly
 	});
 </script>
@@ -66,6 +65,9 @@
 	<!-- Keyed, so another Game's table starts with fresh selections and animations. -->
 	{#key table.id}<RoundTable game={table} {account} />{/key}
 	<h2 class="sr-only">{m.auth_signed_in()}</h2>
+{:else if auth.isLoading && !signedIn}
+	<!-- Only while the browser reads its held session from storage; prerendering paints this. -->
+	<StartupScreen />
 {:else}
 	<main class="flex min-h-svh flex-col items-center gap-6 px-5 py-4">
 		<div class="w-full max-w-lg">
@@ -93,16 +95,13 @@
 			{#if savedOnly}
 				<h2 class="sr-only">{m.auth_signed_in()}</h2>
 				{#if needsConnection}<ConnectionRequired />{:else}<Games />{/if}
-			{:else if auth.isLoading && !offering}
-				<p role="status">{m.auth_loading()}</p>
-			{:else if auth.isAuthenticated && !offering}
+			{:else if signedIn && !offering}
 				{#if viewer.error}
 					<p role="alert">{m.auth_identity_error()}</p>
-				{:else if viewer.data}
-					<h2 class="sr-only">{m.auth_signed_in()}</h2>
-					<Games />
 				{:else}
-					<p role="status">{m.auth_loading()}</p>
+					<h2 class="sr-only">{m.auth_signed_in()}</h2>
+					<!-- Games' queries wait until the held session is handed to the Convex client. -->
+					{#if auth.isAuthenticated}<Games />{:else}<p role="status">{m.games_loading()}</p>{/if}
 				{/if}
 			{:else}
 				<SignIn bind:offering />

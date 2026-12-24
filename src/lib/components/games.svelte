@@ -149,7 +149,15 @@
 						</li>
 					{/each}
 				</ul>
-			{:else}<p role="status">{m.games_loading()}</p>{/if}
+			{:else}
+				<!-- A skeleton of the list, so the page keeps its shape while the Games arrive. -->
+				<div role="status" class="flex flex-col gap-3">
+					<span class="sr-only">{m.games_loading()}</span>
+					{#each [0, 1] as row (row)}
+						<div class="min-h-20 rounded-xl border bg-muted motion-safe:animate-pulse"></div>
+					{/each}
+				</div>
+			{/if}
 		{/if}
 	{/if}
 </section>
