@@ -30,6 +30,7 @@
 		from,
 		ontoggle,
 		hint,
+		seekEnd,
 		status,
 		actions,
 		height = $bindable(0)
@@ -44,6 +45,8 @@
 		room: () => number;
 		from: () => Element | null | undefined;
 		ontoggle: (card: Card) => void;
+		/** Keep the end of the compact hand, where the Aces are, in view. */
+		seekEnd: boolean;
 		/** What the status line gives back when its second row is hidden. */
 		hint: number;
 		/** Drawn with how much of its second row shows, 0 to 1. */
@@ -149,7 +152,7 @@
 	$effect(() => {
 		const { auto, cover } = settings;
 		const mine = isTurn;
-		void [table.id, table.hand.length, variant, width];
+		void [table.id, table.hand.length, variant, width, settings.actions, !!table.effect];
 		clearTimeout(timer);
 		const wait = first ? 60 : mine || auto !== 'settled' ? 0 : 900;
 		untrack(() => {
@@ -226,6 +229,12 @@
 		probe.gesture = 'handle tap';
 		choose(level === full ? compact : level + 1);
 	}
+
+	let scroller: HTMLElement | undefined = $state();
+	$effect(() => {
+		void [table.version, peekWidth, width, level];
+		if (seekEnd && scroller) scroller.scrollLeft = open < 1 ? scroller.scrollWidth : 0;
+	});
 
 	// Watches the hand only to report what a touch there turned into.
 	let touch: { x: number; y: number } | null = null;
@@ -309,6 +318,7 @@
 		<div class="relative" bind:clientWidth={width}>
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div
+				bind:this={scroller}
 				class={cn(
 					'-mx-4 px-4',
 					open < 1 && peekWidth > width

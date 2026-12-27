@@ -26,6 +26,7 @@
 	import PlayingCard from '#lib/components/round/playing-card.svelte';
 	import SuitIcon, { suitTint } from '#lib/components/round/suit-icon.svelte';
 	import SuitPicker from '#lib/components/round/suit-picker.svelte';
+	import EffectActions from './effect-actions.svelte';
 	import HandSheet from './hand-sheet.svelte';
 	import { game, type Command } from './mock-round.svelte';
 	import type { Probe, Settings } from './settings.svelte';
@@ -63,11 +64,16 @@
 		const { topCard: top, activeSuit, mustCover, drawnCard } = round;
 		return !batchProblem({ top, activeSuit, mustCover, drawnCard }, batch, game.rules);
 	}
+	const picksAce = $derived(settings.actions === 'pick' && table.cancelWith.length > 0);
 	function canSelect(round: Round, card: Card) {
+		if (picksAce) return round.cancelWith.some((ace) => sameCard(ace, card));
 		if (!chosen.length) return round.playable.some((item) => sameCard(item, card));
 		return legalBatch(round, [...chosen, card]);
 	}
 	function toggle(round: Round, card: Card) {
+		// One Ace cancels, so choosing another swaps them.
+		if (picksAce)
+			return select(round, chosen.some((ace) => sameCard(ace, card)) ? [] : [card], null);
 		const cards = chosen.some((item) => sameCard(item, card))
 			? chosen.filter((item) => !sameCard(item, card))
 			: [...chosen, card];
@@ -257,23 +263,14 @@
 		{#if isTurn}
 			<div class="col-start-1 row-start-1 flex flex-col gap-2" transition:appear>
 				{#if table.effect?.targetSeatId === game.viewerSeatId && !table.mustCover}
-					{@const count = table.effect.drawCount}
-					<div class="flex flex-wrap gap-2">
-						<Button
-							class="min-h-12 flex-1 text-base short:min-h-11"
-							onclick={() => onmove({ kind: 'accept' })}
-							disabled={frozen}
-							>{count
-								? m.round_effect_accept({ cards: m.round_cards_taken({ count }) })
-								: m.round_effect_accept_miss()}</Button
-						>
-						{#each table.cancelWith as ace (cardKey(ace))}<Button
-								variant="outline"
-								class="min-h-12 flex-1 text-base short:min-h-11"
-								onclick={() => onmove({ kind: 'cancel', card: ace })}
-								disabled={frozen}>{m.round_cancel_with({ card: cardLabel(ace) })}</Button
-							>{/each}
-					</div>
+					{#key table.version}<EffectActions
+							{table}
+							effect={table.effect}
+							actions={settings.actions}
+							picked={chosen[0]}
+							onclear={() => select(table, [], null)}
+							{onmove}
+						/>{/key}
 				{:else}
 					{#if needsSuit}<div transition:appear>
 							<SuitPicker
@@ -509,6 +506,7 @@
 			{probe}
 			{room}
 			{hint}
+			seekEnd={picksAce}
 			selectable={(card) => canSelect(table, card)}
 			from={() => drawPile}
 			ontoggle={(card) => toggle(table, card)}

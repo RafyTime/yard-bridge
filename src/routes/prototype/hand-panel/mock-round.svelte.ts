@@ -215,18 +215,23 @@ export class MockRound {
 		this.move(card ? { kind: 'play', cards: [card], suit: card.suit } : { kind: 'draw' });
 	}
 
-	/** Your turn, under a draw-two-and-skip that either of two Aces can cancel: the tallest actions. */
-	attack() {
-		const top: Card = { rank: '8', suit: 'hearts' };
-		const aces: Card[] = [
-			{ rank: 'A', suit: 'spades' },
-			{ rank: 'A', suit: 'diamonds' }
-		];
-		const moved = new Set([top, ...aces].map(cardKey));
-		const without = (cards: Card[]) => cards.filter((card) => !moved.has(cardKey(card)));
-		this.#pile = without(this.#pile);
+	/** Your turn, under the effect of an 8 (draw two, skip) or a 7 (draw one, then play). */
+	attack(aceCount: number, rank: '7' | '8') {
+		const top: Card = { rank, suit: 'hearts' };
+		const aces = (['spades', 'diamonds', 'clubs', 'hearts'] as const).map((suit): Card => ({
+			rank: 'A',
+			suit
+		}));
+		const held = aces.slice(0, aceCount);
+		const special = new Set([top, ...aces].map(cardKey));
+		const without = (cards: Card[]) => cards.filter((card) => !special.has(cardKey(card)));
 		for (const id of order) this.#hands.set(id, without(this.#hands.get(id)!));
-		this.#hands.get(me)!.push(...aces);
+		const hand = this.#hands.get(me)!;
+		this.#pile = [...without(this.#pile), ...aces.slice(aceCount)];
+		// The hand keeps its size, so every number of Aces compares like for like.
+		const others = Math.max(this.#size - aceCount, 0);
+		this.#pile.push(...hand.splice(others));
+		hand.push(...this.#pile.splice(0, others - hand.length), ...held);
 		this.#played = [...without(this.#played), top];
 		this.table = { ...this.table, currentSeatId: dasha };
 		this.#commit(
@@ -235,7 +240,7 @@ export class MockRound {
 				currentSeatId: me,
 				activeSuit: 'hearts',
 				mustCover: false,
-				effect: { targetSeatId: me, drawCount: 2, skip: true }
+				effect: { targetSeatId: me, drawCount: rank === '8' ? 2 : 1, skip: rank === '8' }
 			}
 		);
 	}

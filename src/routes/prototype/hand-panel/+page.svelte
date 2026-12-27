@@ -1,7 +1,8 @@
 <script lang="ts">
-	// PROTOTYPE (#94), throwaway. Question: should the Round table's hand panel be a sheet with two
-	// snap heights? Today's panel and four sheets, switchable via `?variant=`, on a copy of the
-	// phone Round table with a mock Round. Run it with `bun run prototype:hand-panel`.
+	// PROTOTYPE (#107), throwaway. Question: how do you accept a Pending effect, or cancel it with one
+	// of several Aces, without the hand panel covering the table? Four action rows via `?actions=`, in
+	// the sheet that #94 settled on (its other versions are under Set), on a copy of the phone Round
+	// table with a mock Round. Run it with `bun run prototype:hand-panel`.
 	import { dev } from '$app/env';
 	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -10,11 +11,20 @@
 	import { getLocale, locales, localizeHref } from '#lib/paraglide/runtime.js';
 	import { MockRound } from './mock-round.svelte';
 	import PrototypeTable from './prototype-table.svelte';
-	import { choices, Probe, readSettings, variantNames, type Settings } from './settings.svelte';
+	import {
+		actionNames,
+		choices,
+		Probe,
+		readSettings,
+		variantNames,
+		type Settings
+	} from './settings.svelte';
 
 	const settings = $state(readSettings(location.search));
 	const round = new MockRound(Number(settings.hand));
 	const probe = new Probe();
+	const attack = () => round.attack(Number(settings.aces), settings.effect);
+	if (settings.scene === 'attack') attack();
 	let menu = $state(false);
 
 	const query = $derived(`?${new URLSearchParams(settings)}`);
@@ -23,10 +33,12 @@
 		// The same page with other settings, so the current locale's path stays.
 		replaceState(query, {});
 		if (key === 'hand') round.deal(Number(value));
+		if (['hand', 'aces', 'effect', 'actions'].includes(key) && settings.scene === 'attack')
+			attack();
 	}
 	function cycle(step: number) {
-		const { variant } = choices;
-		set('variant', variant.at((variant.indexOf(settings.variant) + step) % variant.length)!);
+		const { actions } = choices;
+		set('actions', actions.at((actions.indexOf(settings.actions) + step) % actions.length)!);
 	}
 	function onkeydown(event: KeyboardEvent) {
 		const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
@@ -50,6 +62,12 @@
 	});
 
 	const labels = {
+		aces: { title: 'Aces in your hand', names: { '1': '1', '2': '2', '3': '3', '4': '4' } },
+		effect: {
+			title: 'Effect',
+			names: { '8': '8: draw 2, miss turn', '7': '7: draw 1, then play' }
+		},
+		variant: { title: 'Panel (#94)', names: variantNames },
 		hand: { title: 'Cards in hand', names: { '5': '5', '9': '9', '14': '14', '20': '20' } },
 		pace: {
 			title: 'Other players',
@@ -97,7 +115,7 @@
 				>‹</button
 			>
 			<p class="min-w-0 flex-1 text-center leading-tight">
-				<span class="block truncate text-sm font-semibold">{variantNames[settings.variant]}</span>
+				<span class="block truncate text-sm font-semibold">{actionNames[settings.actions]}</span>
 				<span class="block truncate text-[11px] text-stone-300 tabular-nums"
 					><span class={probe.spare < 0 ? 'text-red-400' : 'text-emerald-400'}
 						>{probe.spare < 0 ? `covers ${-probe.spare}px` : `${probe.spare}px clear`}</span
@@ -106,6 +124,14 @@
 				>
 			</p>
 			<button class="size-11 text-xl" aria-label="Next variant" onclick={() => cycle(1)}>›</button>
+			<button
+				class="h-11 w-12 text-xs font-semibold"
+				aria-label="Attack me again"
+				onclick={() => {
+					set('scene', 'attack');
+					attack();
+				}}>Again</button
+			>
 			<button
 				class="h-11 w-12 text-xs font-semibold"
 				aria-label="Prototype settings"
@@ -128,8 +154,11 @@
 		<div
 			class="fixed inset-x-2 top-14 z-[70] mx-auto flex max-h-[calc(100svh-4.5rem)] max-w-xl flex-col gap-3 overflow-y-auto rounded-xl bg-stone-900 p-3 text-stone-50 shadow-2xl"
 		>
+			{@render choice('aces')}
+			{@render choice('effect')}
 			{@render choice('hand')}
 			{@render choice('pace')}
+			{@render choice('variant')}
 			{#if settings.variant !== 'today'}
 				{@render choice('auto')}
 				{@render choice('cover')}
@@ -139,16 +168,18 @@
 				<button
 					class="min-h-10 rounded-lg bg-sky-700 px-3 text-sm"
 					onclick={() => {
+						set('scene', 'turn');
 						round.deal(Number(settings.hand));
 						menu = false;
-					}}>New deal</button
+					}}>Ordinary turn</button
 				>
 				<button
 					class="min-h-10 rounded-lg bg-sky-700 px-3 text-sm"
 					onclick={() => {
-						round.attack();
+						set('scene', 'attack');
+						attack();
 						menu = false;
-					}}>Attack me (tall actions)</button
+					}}>Attack me</button
 				>
 				{#each locales as locale (locale)}
 					<a

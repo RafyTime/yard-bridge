@@ -1,5 +1,9 @@
-// PROTOTYPE (#94): what is being compared, kept in the address bar, and what the sheet reports back.
+// PROTOTYPE (#94, #107): what is being compared, kept in the address bar, and what the sheet reports back.
 export const choices = {
+	actions: ['stacked', 'pick', 'ask', 'row'],
+	aces: ['1', '2', '3', '4'],
+	effect: ['8', '7'],
+	scene: ['attack', 'turn'],
 	variant: ['today', 'a', 'd', 'b', 'c'],
 	hand: ['5', '9', '14', '20'],
 	pace: ['slow', 'fast', 'watch', 'paused'],
@@ -15,6 +19,10 @@ export function readSettings(search: string): Settings {
 	const read = <T extends string>(key: string, options: readonly T[], fallback: T) =>
 		options.find((option) => option === params.get(key)) ?? fallback;
 	return {
+		actions: read('actions', choices.actions, 'pick'),
+		aces: read('aces', choices.aces, '2'),
+		effect: read('effect', choices.effect, '8'),
+		scene: read('scene', choices.scene, 'attack'),
 		variant: read('variant', choices.variant, 'd'),
 		hand: read('hand', choices.hand, '9'),
 		pace: read('pace', choices.pace, 'slow'),
@@ -30,6 +38,13 @@ export const variantNames: Record<Settings['variant'], string> = {
 	d: 'D · A + drag it away',
 	b: 'B · Three heights',
 	c: 'C · Rank summary'
+};
+
+export const actionNames: Record<Settings['actions'], string> = {
+	stacked: 'Now · Stacked buttons',
+	pick: '1 · Pick the Ace in your hand',
+	ask: '2 · One Ace button',
+	row: '3 · Aces in the row'
 };
 
 export class Probe {
