@@ -1241,7 +1241,10 @@ test('an Ace cancels an incoming 7 when the Table rules allow it', async ({ page
 	await expect(roundStatus(page)).toHaveText(
 		'Draw 1 card, then take your turn. Or cancel the whole effect with an Ace.'
 	);
-	await page.getByRole('button', { name: 'Cancel with the A of clubs', exact: true }).click();
+	const cancel = page.getByRole('button', { name: 'Cancel with the A of clubs', exact: true });
+	await expect(cancel).toHaveCount(0);
+	await hand.getByRole('button', { name: 'Select A of clubs', exact: true }).click();
+	await cancel.click();
 	await expect(page.getByRole('img', { name: 'A of clubs', exact: true })).toBeVisible();
 	await expect((await recentMoves(page)).first()).toHaveText(
 		'Rafy played the A of clubs and cancelled the pending effect.'

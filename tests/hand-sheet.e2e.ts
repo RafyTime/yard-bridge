@@ -1,0 +1,302 @@
+import { expect, type Page } from '@playwright/test';
+import { orderedDeck, sameCard, type Card } from '../src/convex/cards';
+import { card, cards, dealDeck } from './fixtures/controlled-random';
+import { roundStatus, seatGuest, startRound } from './fixtures/game';
+import { test, type Backend } from './fixtures/session';
+
+test.use({ viewport: { width: 390, height: 844 } });
+
+// Rafy's table, under the cancellation Ace rule.
+async function openTable(page: Page, backend: Backend) {
+	const gameURL = await seatGuest(page, backend, 'Sheet table', {
+		configure: (page) =>
+			page.getByRole('radio', { name: 'Cancel incoming effect', exact: true }).click()
+	});
+	await startRound(
+		page,
+		backend,
+		dealDeck([cards('Kh 10d Ks Kd'), cards('7h 8d Qc 6c 7s')], card('9h'))
+	);
+	await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+	return gameURL;
+}
+
+type Turn = { hand?: string; isTurn: boolean; draw?: number };
+// Moves the Round straight to a turn: Rafy's hand over 9♥, and what an effect makes Rafy draw.
+const setTurn = (backend: Backend, { hand, isTurn, draw }: Turn) =>
+	backend.edit(async (ctx) => {
+		const round = (await ctx.db.query('rounds').first())!;
+		const hands = await ctx.db.query('roundHands').collect();
+		const seats = await ctx.db.query('seats').collect();
+		const hostSeat = seats.find((seat) => seat._id === round.starterSeatId)!;
+		const own = hands.find((held) => held.seatId === hostSeat._id)!;
+		const other = hands.find((held) => held.seatId !== hostSeat._id)!;
+		const top = card('9h');
+		const mine: Card[] = hand ? cards(hand) : own.cards;
+		const rest = orderedDeck.filter((item) => ![...mine, top].some((held) => sameCard(held, item)));
+		await ctx.db.patch('roundHands', own._id, { cards: mine });
+		await ctx.db.patch('roundHands', other._id, { cards: rest.slice(0, 5) });
+		await ctx.db.patch('rounds', round._id, {
+			version: round.version + 1,
+			currentSeatId: isTurn ? own.seatId : other.seatId,
+			playedPile: [top],
+			activeSuit: 'hearts',
+			drawPile: rest.slice(5),
+			effect: draw ? { targetSeatId: own.seatId, drawCount: draw, skip: false } : null,
+			handCounts: [
+				{ seatId: own.seatId, cardCount: mine.length },
+				{ seatId: other.seatId, cardCount: 5 }
+			]
+		});
+	});
+
+const panelOf = (page: Page) => page.getByRole('region', { name: /^(Your hand|Ваші карти)$/ });
+const handleOf = (page: Page) =>
+	page.getByRole('button', { name: /^(Full hand|Усі карти на руці)$/ });
+const arrowOf = (page: Page) =>
+	page.getByRole('button', { name: 'Show your full hand', exact: true });
+const heightOf = async (page: Page) => Math.round((await panelOf(page).boundingBox())!.height);
+/** The panel's height once it has stopped moving. */
+async function restingHeight(page: Page) {
+	let height = -1;
+	await expect
+		.poll(async () => {
+			const before = height;
+			height = await heightOf(page);
+			return height === before;
+		})
+		.toBe(true);
+	return height;
+}
+/** The gap between the last-move pill and the panel, negative when the panel covers it. */
+async function pillGap(page: Page) {
+	await restingHeight(page);
+	const pill = (await page
+		.getByRole('button', { name: /^(Recent moves|Останні ходи): / })
+		.last()
+		.boundingBox())!;
+	return (await panelOf(page).boundingBox())!.y - pill.y - pill.height;
+}
+// Each compact card whose rank or small suit is cut off by the next card or the panel.
+const coveredCards = (page: Page) =>
+	panelOf(page)
+		.getByRole('list')
+		.evaluate((list) => {
+			const items = [...list.querySelectorAll('li')];
+			const bottom = list.getBoundingClientRect().bottom;
+			return items.flatMap((item, i) => {
+				const corner = document.createRange();
+				corner.selectNodeContents(item.querySelector('button > div > span')!);
+				const box = corner.getBoundingClientRect();
+				const next = items[i + 1]?.getBoundingClientRect().left ?? Infinity;
+				return box.right > next || box.bottom > bottom ? [item.textContent!.trim()] : [];
+			});
+		});
+async function dragHandle(page: Page, by: number, { slow = false } = {}) {
+	const box = (await handleOf(page).boundingBox())!;
+	const [x, y] = [box.x + box.width / 2, box.y + 10];
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x, y + by / 2);
+	await page.mouse.move(x, y + by);
+	// A finger that rests before lifting is no flick.
+	if (slow) await page.waitForTimeout(120);
+	await page.mouse.up();
+	return restingHeight(page);
+}
+
+const twenty = '6c 6d 7c 7d 8c 8d 9c 9d 10c 10d 10h Jc Jd Qc Qd Qh Kc Kd Kh Ks';
+
+test('a compact sheet keeps the last move clear on the smallest phone in Ukrainian', async ({
+	page,
+	backend
+}) => {
+	test.slow();
+	const gameURL = await openTable(page, backend);
+	await page.setViewportSize({ width: 320, height: 568 });
+	await page.goto(`/uk${new URL(gameURL).search}`);
+	await setTurn(backend, { hand: twenty, isTurn: true });
+	await expect(roundStatus(page)).toContainText('Ваш хід.');
+	await expect(handleOf(page)).toHaveAttribute('aria-expanded', 'false');
+	expect(await pillGap(page)).toBeGreaterThanOrEqual(0);
+	await page.evaluate(() => document.fonts.ready);
+	expect(await coveredCards(page)).toEqual([]);
+	await page.screenshot({ path: test.info().outputPath('compact-20-uk.png') });
+
+	const aces = ['Ac', 'Ad', 'Ah', 'As'];
+	for (const count of [1, 2, 3, 4]) {
+		const own = aces.slice(0, count);
+		await setTurn(backend, {
+			hand: [...twenty.split(' ').slice(0, 20 - count), ...own].join(' '),
+			isTurn: true,
+			draw: 5
+		});
+		const accept = page.getByRole('button', { name: 'Прийняти й узяти 5 карт', exact: true });
+		await expect(accept).toBeInViewport({ ratio: 1 });
+		const choices = panelOf(page).getByRole('list').getByRole('button', { disabled: false });
+		await expect(choices).toHaveCount(count);
+		expect(await pillGap(page)).toBeGreaterThanOrEqual(0);
+		// The hand has scrolled to the Aces.
+		await expect(choices.last()).toBeInViewport({ ratio: 0.5 });
+		await expect(choices.first()).toBeInViewport({ ratio: 0.4 });
+		const height = await heightOf(page);
+		await choices.first().click();
+		await expect(page.getByRole('button', { name: /^Скасувати картою A/ })).toBeInViewport({
+			ratio: 1
+		});
+		await expect(page.getByRole('button', { name: 'Назад', exact: true })).toBeInViewport({
+			ratio: 1
+		});
+		expect(await restingHeight(page)).toBe(height);
+		expect(await pillGap(page)).toBeGreaterThanOrEqual(0);
+		await page.screenshot({ path: test.info().outputPath(`compact-aces-${count}-uk.png`) });
+	}
+});
+
+test('turns, drags, flicks, taps and the arrow move the hand sheet between its heights', async ({
+	page,
+	backend
+}) => {
+	test.slow();
+	await openTable(page, backend);
+	const handle = handleOf(page);
+	const pile = page.getByRole('img', { name: '9 of hearts', exact: true });
+	await expect(handle).toHaveAttribute('aria-expanded', 'false');
+	const compact = await restingHeight(page);
+	const table = await pile.boundingBox();
+	await expect(arrowOf(page)).toHaveCount(0);
+
+	await setTurn(backend, { isTurn: true });
+	await expect(handle).toHaveAttribute('aria-expanded', 'true');
+	const expanded = await restingHeight(page);
+	expect(expanded).toBeGreaterThan(compact);
+	await page.screenshot({ path: test.info().outputPath('expanded.png') });
+
+	// Down one height at a time, however long the swipe.
+	expect(await dragHandle(page, 400)).toBe(compact);
+	await expect(arrowOf(page)).toBeVisible();
+	const lowest = await dragHandle(page, 30);
+	expect(lowest).toBeLessThan(compact);
+	await expect(page.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0);
+	await page.screenshot({ path: test.info().outputPath('lowest.png') });
+	// Up again: a flick, then a slow drag that falls short, then one that gets there.
+	expect(await dragHandle(page, -30)).toBe(compact);
+	expect(await dragHandle(page, -20, { slow: true })).toBe(compact);
+	expect(await dragHandle(page, compact - expanded, { slow: true })).toBe(expanded);
+
+	await handle.click();
+	expect(await restingHeight(page)).toBe(compact);
+	await arrowOf(page).click();
+	expect(await restingHeight(page)).toBe(expanded);
+	// By keyboard, focus moves from the arrow to the handle.
+	await expect(handle).toBeFocused();
+	await page.keyboard.press('Enter');
+	expect(await restingHeight(page)).toBe(compact);
+	await arrowOf(page).focus();
+	await page.keyboard.press('Enter');
+	await expect(handle).toBeFocused();
+	expect(await restingHeight(page)).toBe(expanded);
+
+	// Selecting a card is no reason to move.
+	await page.getByRole('button', { name: 'Select K of hearts', exact: true }).click();
+	expect(await restingHeight(page)).toBe(expanded);
+
+	// The lowest height lasts through other turns and ends on yours.
+	await setTurn(backend, { isTurn: false });
+	expect(await restingHeight(page)).toBe(compact);
+	expect(await dragHandle(page, 30)).toBe(lowest);
+	await setTurn(backend, { isTurn: true });
+	await expect(handle).toHaveAttribute('aria-expanded', 'true');
+	expect(await restingHeight(page)).toBe(expanded);
+
+	// Turns that pass faster than the sheet moves still end at the last one's height.
+	for (const isTurn of [false, true, false, true, false]) await setTurn(backend, { isTurn });
+	await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+	expect(await restingHeight(page)).toBe(compact);
+	expect(await pile.boundingBox()).toEqual(table);
+});
+
+test('a Pending effect is accepted or cancelled with a chosen Ace, compact and expanded', async ({
+	page,
+	backend
+}) => {
+	test.slow();
+	await openTable(page, backend);
+	const handle = handleOf(page);
+	const accept = page.getByRole('button', { name: 'Accept and draw 1 card', exact: true });
+	const cancelWith = (suit: string) =>
+		page.getByRole('button', { name: `Cancel with the A of ${suit}`, exact: true });
+	const ace = (suit: string) =>
+		page.getByRole('button', { name: `Select A of ${suit}`, exact: true });
+	for (const expanded of [true, false]) {
+		const effect = { hand: 'Kh 10d Ac Ad', isTurn: true, draw: 1 };
+		await setTurn(backend, effect);
+		await expect(handle).toHaveAttribute('aria-expanded', 'true');
+		if (!expanded) await handle.click();
+		await restingHeight(page);
+		await ace('clubs').click();
+		await expect(accept).toHaveCount(0);
+		await page.screenshot({ path: test.info().outputPath(`ace-${expanded}.png`) });
+		// Another Ace swaps them, and going back spends neither.
+		await ace('diamonds').click();
+		await expect(cancelWith('clubs')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Back', exact: true }).click();
+		await accept.click();
+		await expect.poll(() => backend.mutationCalls('rounds:accept')).toBe(expanded ? 1 : 2);
+		expect(backend.mutationCalls('rounds:cancel')).toBe(expanded ? 0 : 1);
+
+		// Another hand, so the turn counts as new.
+		await setTurn(backend, { ...effect, hand: 'Kh 10d Qd Ac Ad' });
+		await expect(accept).toBeVisible();
+		await expect(handle).toHaveAttribute('aria-expanded', 'true');
+		if (!expanded) await handle.click();
+		await restingHeight(page);
+		await ace('diamonds').click();
+		await cancelWith('diamonds').click();
+		await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+		await expect(page.getByRole('img', { name: 'A of diamonds', exact: true })).toBeVisible();
+	}
+});
+
+test('reduced motion changes the height at once and keeps the arrow still', async ({
+	page,
+	backend
+}) => {
+	test.slow();
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await openTable(page, backend);
+	await setTurn(backend, { isTurn: true });
+	await expect(handleOf(page)).toHaveAttribute('aria-expanded', 'true');
+	const heights = await handleOf(page).evaluate(async (handle: HTMLButtonElement) => {
+		const panel = handle.closest('section')!;
+		const frame = () => new Promise(requestAnimationFrame);
+		handle.click();
+		await frame();
+		await frame();
+		const first = panel.offsetHeight;
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		return [first, panel.offsetHeight];
+	});
+	expect(heights[0]).toBe(heights[1]);
+	const running = await arrowOf(page).evaluate(
+		(arrow) => arrow.getAnimations({ subtree: true }).length
+	);
+	expect(running).toBe(0);
+});
+
+test('desktop keeps the panel without a sheet, with the same Ace selection', async ({
+	page,
+	backend
+}) => {
+	test.slow();
+	await openTable(page, backend);
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await setTurn(backend, { hand: 'Kh 10d Ac Ad', isTurn: true, draw: 1 });
+	await expect(roundStatus(page)).toContainText('Or cancel the whole effect with an Ace.');
+	await expect(handleOf(page)).toHaveCount(0);
+	await expect(arrowOf(page)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Select A of clubs', exact: true }).click();
+	await page.screenshot({ path: test.info().outputPath('desktop.png') });
+	await page.getByRole('button', { name: 'Cancel with the A of clubs', exact: true }).click();
+	await expect(page.getByRole('img', { name: 'A of clubs', exact: true })).toBeVisible();
+});

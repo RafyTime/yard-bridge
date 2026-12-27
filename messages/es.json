@@ -126,5 +126,8 @@
 	"connection_required_title": "Se necesita conexión",
 	"connection_required": "Esta página necesita conexión. Tus partidas guardadas siguen disponibles para consultar.",
 	"connection_reconnect_to_change": "Conéctate a internet para hacer cambios.",
-	"games_saved_empty": "No hay partidas guardadas en este dispositivo. Conéctate a internet para ver tus partidas y continuar donde lo dejaste."
+	"games_saved_empty": "No hay partidas guardadas en este dispositivo. Conéctate a internet para ver tus partidas y continuar donde lo dejaste.",
+	"round_sheet_handle": "Mano completa",
+	"round_sheet_expand": "Mostrar toda tu mano",
+	"round_cancel_back": "Volver"
 }
