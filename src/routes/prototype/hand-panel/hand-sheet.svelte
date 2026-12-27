@@ -5,6 +5,9 @@
 	import { untrack, type Snippet } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
+	import { fade } from 'svelte/transition';
+	import { HugeiconsIcon } from '@hugeicons/svelte';
+	import { ArrowUp01Icon } from '@hugeicons/core-free-icons';
 	import { Tween } from 'svelte/motion';
 	import { cn } from '#lib/utils.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -110,11 +113,10 @@
 	// 0 at the compact height, 1 when fully open.
 	const open = $derived(variant === 'today' ? 1 : clamp(p - compact, 0, 1));
 	const shown = $derived(variant === 'b' || variant === 'd' ? clamp(p, 0, 1) : 1);
-	const fold = $derived(variant === 'd' ? 24 * (1 - open) : 0);
-	const calls = $derived(variant === 'd' && isTurn && open < 0.5);
 	const handHeight = $derived(lerp(peekHeight, fullHeight, open));
 
 	let level = $state(0);
+	const calls = $derived(variant === 'd' && isTurn && level < full);
 	/** The height you last left the sheet at while it was not fully open. */
 	let rest = $state(0);
 	function settle(next: number, why: string) {
@@ -253,10 +255,12 @@
 	aria-label={m.round_hand()}
 >
 	{#if variant !== 'today'}
-		<!-- 28px of layout, with a 44px touch target reaching down over the status line's margin. -->
+		<!-- 28px of layout (20px in D), with a 44px touch target reaching down over the status line's margin. -->
 		<button
 			type="button"
-			class="relative z-10 grid h-7 w-full shrink-0 cursor-grab touch-none place-items-center outline-none after:absolute after:-inset-x-4 after:top-0 after:h-11 focus-visible:[&>span]:ring-3 focus-visible:[&>span]:ring-ring"
+			class="relative z-10 grid {variant === 'd'
+				? 'h-5'
+				: 'h-7'} w-full shrink-0 cursor-grab touch-none place-items-center outline-none after:absolute after:-inset-x-4 after:top-0 after:h-11 focus-visible:[&>span]:ring-3 focus-visible:[&>span]:ring-ring"
 			aria-label="Hand panel height"
 			aria-expanded={level === full}
 			onpointerdown={down}
@@ -264,21 +268,36 @@
 			onpointerup={up}
 			onpointercancel={up}
 			onclick={tap}
-			><!-- In D the bar folds into an up arrow as the sheet lowers, and pulses when it is your turn. -->
-			<span
+			><span
 				class={cn(
-					'flex transition-[color,opacity] duration-200',
-					calls ? 'text-foreground' : 'text-muted-foreground opacity-40',
-					calls && settings.motion !== 'none' && 'calls'
+					'rounded-full bg-muted-foreground/40',
+					variant === 'd' ? 'h-1 w-10' : 'h-1.5 w-11'
 				)}
-				><span class="h-1.5 w-6 rounded-full bg-current" style:rotate="{-fold}deg"></span><span
-					class="-ml-1.5 h-1.5 w-6 rounded-full bg-current"
-					style:rotate="{fold}deg"
-				></span></span
-			></button
+			></span></button
 		>
 	{/if}
-	{@render status(hidesHint ? open : 1)}
+	<div class="flex shrink-0 items-center">
+		<div class="min-w-0 flex-1">{@render status(hidesHint ? open : 1)}</div>
+		{#if calls}
+			<!-- Your turn while the sheet is not open: a few bounces, then still. Above the handle's touch area. -->
+			<button
+				type="button"
+				class="relative z-20 -mr-2 grid size-9 shrink-0 place-items-center rounded-full outline-none after:absolute after:-inset-1 focus-visible:ring-3 focus-visible:ring-ring"
+				aria-label="Open your hand"
+				in:fade={{ duration: still() ? 0 : 150, delay: 100 }}
+				onclick={() => {
+					probe.gesture = 'arrow tap';
+					choose(full);
+				}}
+				><HugeiconsIcon
+					icon={ArrowUp01Icon}
+					size={20}
+					strokeWidth={2}
+					class={settings.motion === 'none' ? undefined : 'calls'}
+				/></button
+			>
+		{/if}
+	</div>
 
 	<div
 		class="-mx-4 shrink-0 overflow-hidden px-4"
@@ -415,14 +434,14 @@
 
 <style>
 	@media (prefers-reduced-motion: no-preference) {
-		.calls {
-			animation: calls 1.4s ease-in-out infinite;
+		/* The icon is another component's element. */
+		:global(.calls) {
+			animation: calls 0.9s ease-in-out 0.3s 3;
 		}
 	}
-	@keyframes calls {
+	@keyframes -global-calls {
 		50% {
-			opacity: 0.45;
-			translate: 0 -3px;
+			translate: 0 -4px;
 		}
 	}
 </style>
