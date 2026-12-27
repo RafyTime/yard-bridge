@@ -92,16 +92,28 @@ const coveredCards = (page: Page) =>
 				return box.right > next || box.bottom > bottom ? [item.textContent!.trim()] : [];
 			});
 		});
+// Events carry their own times, so a flick is one however slow the machine running this is.
 async function dragHandle(page: Page, by: number, { slow = false } = {}) {
 	const box = (await handleOf(page).boundingBox())!;
 	const [x, y] = [box.x + box.width / 2, box.y + 10];
-	await page.mouse.move(x, y);
-	await page.mouse.down();
-	await page.mouse.move(x, y + by / 2);
-	await page.mouse.move(x, y + by);
+	const start = Date.now() / 1000;
+	const session = await page.context().newCDPSession(page);
+	const send = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', dy: number, ms: number) =>
+		session.send('Input.dispatchMouseEvent', {
+			type,
+			x,
+			y: y + dy,
+			timestamp: start + ms / 1000,
+			button: 'left',
+			buttons: type === 'mouseReleased' ? 0 : 1,
+			clickCount: 1
+		});
+	await send('mousePressed', 0, 0);
+	await send('mouseMoved', by / 2, 16);
+	await send('mouseMoved', by, 32);
 	// A finger that rests before lifting is no flick.
-	if (slow) await page.waitForTimeout(120);
-	await page.mouse.up();
+	await send('mouseReleased', by, slow ? 200 : 40);
+	await session.detach();
 	return restingHeight(page);
 }
 
@@ -121,6 +133,9 @@ test('a compact sheet keeps the last move clear on the smallest phone in Ukraini
 	expect(await pillGap(page)).toBeGreaterThanOrEqual(0);
 	await page.evaluate(() => document.fonts.ready);
 	expect(await coveredCards(page)).toEqual([]);
+	await expect(page.getByRole('button', { name: 'Покласти', exact: true })).toBeInViewport({
+		ratio: 1
+	});
 	await page.screenshot({ path: test.info().outputPath('compact-20-uk.png') });
 
 	const aces = ['Ac', 'Ad', 'Ah', 'As'];
@@ -140,7 +155,8 @@ test('a compact sheet keeps the last move clear on the smallest phone in Ukraini
 		await expect(choices.last()).toBeInViewport({ ratio: 0.5 });
 		await expect(choices.first()).toBeInViewport({ ratio: 0.4 });
 		const height = await heightOf(page);
-		await choices.first().click();
+		// The strip that shows of a covered card.
+		await choices.first().click({ position: { x: 12, y: 24 } });
 		await expect(page.getByRole('button', { name: /^Скасувати картою A/ })).toBeInViewport({
 			ratio: 1
 		});
@@ -177,7 +193,8 @@ test('turns, drags, flicks, taps and the arrow move the hand sheet between its h
 	await expect(arrowOf(page)).toBeVisible();
 	const lowest = await dragHandle(page, 30);
 	expect(lowest).toBeLessThan(compact);
-	await expect(page.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0);
+	// The hidden hand and actions can't be reached by keyboard or screen reader.
+	await expect(panelOf(page).locator('[inert]')).toHaveCount(1);
 	await page.screenshot({ path: test.info().outputPath('lowest.png') });
 	// Up again: a flick, then a slow drag that falls short, then one that gets there.
 	expect(await dragHandle(page, -30)).toBe(compact);
@@ -269,15 +286,18 @@ test('reduced motion changes the height at once and keeps the arrow still', asyn
 	await expect(handleOf(page)).toHaveAttribute('aria-expanded', 'true');
 	const heights = await handleOf(page).evaluate(async (handle: HTMLButtonElement) => {
 		const panel = handle.closest('section')!;
-		const frame = () => new Promise(requestAnimationFrame);
+		const seen = new Set([panel.offsetHeight]);
 		handle.click();
-		await frame();
-		await frame();
-		const first = panel.offsetHeight;
-		await new Promise((resolve) => setTimeout(resolve, 400));
-		return [first, panel.offsetHeight];
+		const end = performance.now() + 400;
+		while (performance.now() < end) {
+			await new Promise(requestAnimationFrame);
+			seen.add(panel.offsetHeight);
+		}
+		return [...seen];
 	});
-	expect(heights[0]).toBe(heights[1]);
+	// The two heights, and at most one frame between them while the layout catches up.
+	expect(heights.length).toBeGreaterThan(1);
+	expect(heights.length).toBeLessThanOrEqual(3);
 	const running = await arrowOf(page).evaluate(
 		(arrow) => arrow.getAnimations({ subtree: true }).length
 	);

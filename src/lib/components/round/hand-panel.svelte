@@ -58,8 +58,6 @@
 		height?: number;
 	} = $props();
 
-	// Between the hand and the action row.
-	const gap = 12;
 	const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 	let level = $state<Level>('compact');
@@ -91,7 +89,8 @@
 	function expandedHeight() {
 		if (!section) return 0;
 		const { borderTopWidth, paddingBottom, rowGap } = getComputedStyle(section);
-		const chrome = [borderTopWidth, paddingBottom, rowGap].map(parseFloat);
+		// The same gap sits above the hand and between it and the action row.
+		const chrome = [borderTopWidth, paddingBottom, rowGap, rowGap].map(parseFloat);
 		const status = Math.max(
 			44,
 			(title?.offsetHeight ?? 0) + Math.max(20, detail?.offsetHeight ?? 0)
@@ -101,7 +100,6 @@
 			handle?.offsetHeight ?? 0,
 			status,
 			fullHeight(),
-			gap,
 			moves()?.offsetHeight ?? 0
 		].reduce((sum, part) => sum + part, 0);
 	}
@@ -187,7 +185,7 @@
 <section
 	bind:this={section}
 	class={cn(
-		'absolute inset-x-0 bottom-0 z-10 mx-auto flex max-h-full w-full max-w-xl flex-col gap-(--gap) overflow-y-auto overscroll-contain rounded-t-3xl border-t bg-background px-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgba(0,0,0,0.08)] [--gap:0.75rem] lg:bottom-4 lg:rounded-3xl lg:border short:pb-[max(0.75rem,env(safe-area-inset-bottom))] short:[--gap:0.5rem]',
+		'absolute inset-x-0 bottom-0 z-10 mx-auto flex max-h-full w-full max-w-xl flex-col gap-(--gap) overflow-y-auto overscroll-contain rounded-t-3xl border-t bg-background px-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgba(0,0,0,0.08)] [--gap:0.75rem] lg:bottom-4 lg:rounded-3xl lg:border short:pb-[max(0.5rem,env(safe-area-inset-bottom))] short:[--gap:0.5rem]',
 		!sheet && 'pt-4 short:pt-3'
 	)}
 	aria-label={m.round_hand()}
@@ -219,6 +217,8 @@
 						bind:this={title}
 						class={cn(
 							'col-start-1 row-start-1 flex items-center gap-2 self-start font-semibold',
+							// Two lines must still leave the last move clear on the smallest phones.
+							sheet && 'leading-5',
 							line.tone === 'alert' && 'text-destructive'
 						)}
 						in:swap
@@ -280,7 +280,10 @@
 		style:opacity={shown}
 		inert={shown < 0.5}
 	>
-		<div class="grid" bind:this={body} bind:offsetHeight={bodyHeight}>{@render children(open)}</div>
+		<!-- One column no wider than the panel, or the compact row of cards would stretch it. -->
+		<div class="grid grid-cols-1" bind:this={body} bind:offsetHeight={bodyHeight}>
+			{@render children(open)}
+		</div>
 	</div>
 	{@render footer()}
 </section>
