@@ -21,9 +21,10 @@ async function openTable(page: Page, backend: Backend) {
 	return gameURL;
 }
 
-type Turn = { hand?: string; isTurn: boolean; draw?: number };
-// Moves the Round straight to a turn: Rafy's hand over 9♥, and what an effect makes Rafy draw.
-const setTurn = (backend: Backend, { hand, isTurn, draw }: Turn) =>
+type Turn = { hand?: string; isTurn: boolean; draw?: number; cover?: boolean };
+// Moves the Round straight to a turn: Rafy's hand over 9♥, or over a 6 to `cover`, and what an
+// effect makes Rafy draw.
+const setTurn = (backend: Backend, { hand, isTurn, draw, cover = false }: Turn) =>
 	backend.edit(async (ctx) => {
 		const round = (await ctx.db.query('rounds').first())!;
 		const hands = await ctx.db.query('roundHands').collect();
@@ -31,7 +32,7 @@ const setTurn = (backend: Backend, { hand, isTurn, draw }: Turn) =>
 		const hostSeat = seats.find((seat) => seat._id === round.starterSeatId)!;
 		const own = hands.find((held) => held.seatId === hostSeat._id)!;
 		const other = hands.find((held) => held.seatId !== hostSeat._id)!;
-		const top = card('9h');
+		const top = card(cover ? '6h' : '9h');
 		const mine: Card[] = hand ? cards(hand) : own.cards;
 		const rest = orderedDeck.filter((item) => ![...mine, top].some((held) => sameCard(held, item)));
 		await ctx.db.patch('roundHands', own._id, { cards: mine });
@@ -41,6 +42,7 @@ const setTurn = (backend: Backend, { hand, isTurn, draw }: Turn) =>
 			currentSeatId: isTurn ? own.seatId : other.seatId,
 			playedPile: [top],
 			activeSuit: 'hearts',
+			mustCover: cover,
 			drawPile: rest.slice(5),
 			effect: draw ? { targetSeatId: own.seatId, drawCount: draw, skip: false } : null,
 			handCounts: [
@@ -138,6 +140,32 @@ test('a compact sheet keeps the last move clear on the smallest phone in Ukraini
 	});
 	await page.screenshot({ path: test.info().outputPath('compact-20-uk.png') });
 
+	// Focus can't scroll the row down and cut the badges off.
+	const row = panelOf(page).getByRole('list');
+	await row.getByRole('button', { disabled: false }).last().focus();
+	expect(await row.evaluate((list) => list.parentElement!.scrollTop)).toBe(0);
+
+	// The longest titles, with a cover in hand and without one.
+	for (const hand of [twenty, '7c 7d 8c 8d 9c 9d 10c 10d Jc Jd Qc Qd Kc Kd Ks Js Qs 8s 7s 9s']) {
+		await setTurn(backend, { hand, isTurn: true, cover: true });
+		await expect(roundStatus(page)).toContainText('Накрийте шістку картою масті');
+		expect(await pillGap(page)).toBeGreaterThanOrEqual(0);
+		await page.screenshot({
+			path: test.info().outputPath(`compact-cover-${hand === twenty}-uk.png`)
+		});
+	}
+
+	// On another turn too, the table keeps its room whatever the sheet's height.
+	await setTurn(backend, { hand: twenty, isTurn: false });
+	await expect(roundStatus(page)).toHaveText('Чекаємо на Mila…');
+	const tableRoom = () =>
+		panelOf(page).evaluate((panel) => panel.previousElementSibling!.scrollHeight);
+	await restingHeight(page);
+	const room = await tableRoom();
+	await handleOf(page).click();
+	await restingHeight(page);
+	expect(await tableRoom()).toBe(room);
+
 	const aces = ['Ac', 'Ad', 'Ah', 'As'];
 	for (const count of [1, 2, 3, 4]) {
 		const own = aces.slice(0, count);
@@ -224,6 +252,23 @@ test('turns, drags, flicks, taps and the arrow move the hand sheet between its h
 	expect(await dragHandle(page, 30)).toBe(lowest);
 	await setTurn(backend, { isTurn: true });
 	await expect(handle).toHaveAttribute('aria-expanded', 'true');
+	expect(await restingHeight(page)).toBe(expanded);
+
+	// Your turn shows your cards even when it starts under a finger that holds the sheet down.
+	await setTurn(backend, { isTurn: false });
+	await restingHeight(page);
+	expect(await dragHandle(page, 30)).toBe(lowest);
+	const held = (await handle.boundingBox())!;
+	await page.mouse.move(held.x + 100, held.y + 10);
+	await page.mouse.down();
+	await page.mouse.move(held.x + 100, held.y);
+	await setTurn(backend, { isTurn: true });
+	await expect(roundStatus(page)).toContainText('Your turn.');
+	await page.mouse.move(held.x + 100, held.y + 10);
+	// Another finger lifting doesn't end the drag.
+	await handle.dispatchEvent('pointerup', { pointerId: 99 });
+	expect(await restingHeight(page)).toBe(lowest);
+	await page.mouse.up();
 	expect(await restingHeight(page)).toBe(expanded);
 
 	// Turns that pass faster than the sheet moves still end at the last one's height.

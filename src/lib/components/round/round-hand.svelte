@@ -85,7 +85,7 @@
 		style:height="{height}px"
 	>
 		<ul
-			class="relative"
+			class={cn('relative', open < 1 && 'overflow-y-clip')}
 			style:width="{lerp(compact.width, width)}px"
 			style:height="{height}px"
 			aria-label={m.round_hand()}

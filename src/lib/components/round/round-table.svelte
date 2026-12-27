@@ -511,7 +511,7 @@
 				<!-- The table: the piles, the active suit and the last move. A Round's outcome rises over
 			     the piles, which stay in view beneath it. -->
 				<div
-					class="flex h-full flex-col items-center gap-3 overflow-y-auto px-3 pt-[clamp(0.5rem,4svh,3rem)] short:gap-2 short:pt-0"
+					class="flex h-full flex-col items-center gap-3 overflow-y-auto px-3 pt-[clamp(0.5rem,4svh,3rem)] short:gap-2 max-lg:short:pt-0 lg:short:pt-1"
 					bind:this={tableArea}
 					style:padding-bottom="{Math.max(panelHeight, panelReserve) + 8}px"
 				>
@@ -745,7 +745,10 @@
 								{/if}
 							</div>
 						{:else if handShown}
-							<div class="col-start-1 row-start-1 flex flex-col gap-(--gap)" transition:appear>
+							<div
+								class="col-start-1 row-start-1 flex flex-col gap-3 max-lg:short:gap-2"
+								transition:appear
+							>
 								<RoundHand
 									hand={table.hand}
 									{chosen}
@@ -862,7 +865,7 @@
 											{/if}
 										</div>
 									{:else}
-										<div class="col-start-1 row-start-1 grid" transition:appear>
+										<div bind:this={moves} class="col-start-1 row-start-1 grid" transition:appear>
 											<Button class="min-h-12 text-base short:min-h-11" disabled
 												>{holdingResult
 													? m.round_play()

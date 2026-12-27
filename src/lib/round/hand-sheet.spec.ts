@@ -49,6 +49,11 @@ describe('startDrag', () => {
 		expect(drag('lowest', [[470, 30]], 35).level).toBe('compact');
 	});
 
+	it('takes a flick one height only, unless the finger went most of the way further', () => {
+		expect(drag('lowest', [[380, 60]], 65).level).toBe('compact');
+		expect(drag('lowest', [[250, 60]], 65).level).toBe('expanded');
+	});
+
 	it('stops one swipe down from expanded at compact', () => {
 		const long = drag('expanded', [[900, 60]], 65);
 		expect(long.positions).toEqual([1]);

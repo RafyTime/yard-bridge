@@ -46,7 +46,7 @@
 		seat: Seat;
 		/** How tall the panel can get before it covers the last move. */
 		room: () => number;
-		/** Your turn's action row. */
+		/** The action row, on any turn. */
 		moves: () => HTMLElement | undefined;
 		/** Marks a status line that waits on someone. */
 		waiting: Snippet;
@@ -59,6 +59,9 @@
 	} = $props();
 
 	const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+	const statusRow = { compact: 36, expanded: 44 };
+	// Compact cuts a longer title at two lines, so the last move stays clear on the smallest phones.
+	const compactTitle = 40;
 
 	let level = $state<Level>('compact');
 	const position = new Tween(
@@ -80,25 +83,30 @@
 	let bodyHeight = $state(0);
 	let titleHeight = $state(0);
 	let detailHeight = $state(0);
-	// The current lines, without one that is still fading out in the same place.
+	// The latest lines. The old detail stays bound while it fades out with nothing to replace it.
 	let title: HTMLElement | undefined = $state();
 	let detail: HTMLElement | undefined = $state();
 
 	const fullHeight = () => fullHandHeight(layoutHand(table.hand, body?.clientWidth || 328).rows);
+	function statusHeights() {
+		// The scroll height counts lines that compact cuts off.
+		const full = title?.scrollHeight ?? 0;
+		const below = Math.max(20, line.detail && detail ? detail.offsetHeight : 0);
+		return {
+			compact: Math.max(statusRow.compact, Math.min(full, compactTitle)),
+			expanded: Math.max(statusRow.expanded, full + below)
+		};
+	}
 	// The whole sheet when expanded for this turn, before any selection adds to the action row.
 	function expandedHeight() {
 		if (!section) return 0;
 		const { borderTopWidth, paddingBottom, rowGap } = getComputedStyle(section);
 		// The same gap sits above the hand and between it and the action row.
 		const chrome = [borderTopWidth, paddingBottom, rowGap, rowGap].map(parseFloat);
-		const status = Math.max(
-			44,
-			(title?.offsetHeight ?? 0) + Math.max(20, detail?.offsetHeight ?? 0)
-		);
 		return [
 			...chrome,
 			handle?.offsetHeight ?? 0,
-			status,
+			statusHeights().expanded,
 			fullHeight(),
 			moves()?.offsetHeight ?? 0
 		].reduce((sum, part) => sum + part, 0);
@@ -114,7 +122,7 @@
 	$effect(() => {
 		if (!moment) {
 			dragging = false;
-			drag = null;
+			drag = press = null;
 			untrack(() => {
 				onreserve(0);
 				settle('expanded');
@@ -126,24 +134,27 @@
 			if (!sheet) return;
 			const expanded = expandedHeight();
 			onreserve(expanded);
-			// A drag under way ends at a height you choose.
-			if (dragging) return;
-			settle(automaticLevel(level, { isTurn, fits: expanded <= room() }), !started || still());
+			const automatic = automaticLevel(level, { isTurn, fits: expanded <= room() });
+			// A drag under way ends at a height you choose, but never hides a turn that began during it.
+			if (dragging) return void (raised = isTurn ? automatic : null);
+			settle(automatic, !started || still());
 			started = true;
 		});
 	});
 
-	let press: { y: number; at: number } | null = null;
+	let press: { id: number; y: number; at: number } | null = null;
 	let drag: ReturnType<typeof startDrag> | null = null;
 	let dragged = false;
+	// Where your turn puts the sheet, when it began during this drag.
+	let raised: Level | null = null;
 	function down(event: PointerEvent & { currentTarget: HTMLElement }) {
 		if (!event.isPrimary || event.button) return;
 		event.currentTarget.setPointerCapture(event.pointerId);
-		press = { y: event.clientY, at: event.timeStamp };
+		press = { id: event.pointerId, y: event.clientY, at: event.timeStamp };
 		dragged = false;
 	}
 	function move(event: PointerEvent) {
-		if (!press || !event.isPrimary || !section || !body) return;
+		if (press?.id !== event.pointerId || !section || !body) return;
 		if (!drag) {
 			// Smaller movements are still a tap.
 			if (Math.abs(event.clientY - press.y) < 6) return;
@@ -151,24 +162,30 @@
 			const full = fullHeight();
 			const compact =
 				rowGap + body.offsetHeight - lerp(compactHand.height, full, open) + compactHand.height;
-			const status = Math.max(44, titleHeight + detailHeight) - Math.max(36, titleHeight);
+			const status = statusHeights();
 			drag = startDrag({
 				level,
 				position: position.current,
-				heights: { lowest: 0, compact, expanded: compact + full - compactHand.height + status },
+				heights: {
+					lowest: 0,
+					compact,
+					expanded: compact + full - compactHand.height + status.expanded - status.compact
+				},
 				...press
 			});
+			raised = null;
 			dragging = dragged = true;
 		}
 		void position.set(drag.move(event.clientY, event.timeStamp), { duration: 0 });
 	}
 	function up(event: PointerEvent) {
+		if (press?.id !== event.pointerId) return;
 		press = null;
 		if (!drag) return;
 		const next = event.type === 'pointercancel' ? drag.cancel() : drag.release(event.timeStamp);
 		drag = null;
 		dragging = false;
-		settle(next);
+		settle(next === 'lowest' && raised ? raised : next);
 	}
 	function tap(event: MouseEvent) {
 		// A drag ends in a click too; a key press, which has no click count, never does.
@@ -185,7 +202,7 @@
 <section
 	bind:this={section}
 	class={cn(
-		'absolute inset-x-0 bottom-0 z-10 mx-auto flex max-h-full w-full max-w-xl flex-col gap-(--gap) overflow-y-auto overscroll-contain rounded-t-3xl border-t bg-background px-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgba(0,0,0,0.08)] [--gap:0.75rem] lg:bottom-4 lg:rounded-3xl lg:border short:pb-[max(0.5rem,env(safe-area-inset-bottom))] short:[--gap:0.5rem]',
+		'absolute inset-x-0 bottom-0 z-10 mx-auto flex max-h-full w-full max-w-xl flex-col gap-(--gap) overflow-y-auto overscroll-contain rounded-t-3xl border-t bg-background px-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgba(0,0,0,0.08)] [--gap:0.75rem] lg:bottom-4 lg:rounded-3xl lg:border short:[--gap:0.5rem] max-lg:short:pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:short:pb-[max(0.75rem,env(safe-area-inset-bottom))]',
 		!sheet && 'pt-4 short:pt-3'
 	)}
 	aria-label={m.round_hand()}
@@ -207,27 +224,36 @@
 			onclick={tap}><span class="h-1 w-10 rounded-full bg-muted-foreground/40"></span></button
 		>
 	{/if}
-	<div class="flex shrink-0 items-center gap-3" style:min-height="{lerp(36, 44, open)}px">
+	<div
+		class="flex shrink-0 items-center gap-3"
+		style:min-height="{lerp(statusRow.compact, statusRow.expanded, open)}px"
+	>
 		<PlayerAvatar username={seat.username} avatar={seat.avatar} />
 		<!-- Old and new lines share a grid cell, so a change swaps in place. -->
 		<div class="min-w-0 flex-1" role="status">
-			<div class="grid" bind:offsetHeight={titleHeight}>
-				{#key line.title}
-					<p
-						bind:this={title}
-						class={cn(
-							'col-start-1 row-start-1 flex items-center gap-2 self-start font-semibold',
-							// Two lines must still leave the last move clear on the smallest phones.
-							sheet && 'leading-5',
-							line.tone === 'alert' && 'text-destructive'
-						)}
-						in:swap
-						out:swap
-					>
-						<span class="min-w-0 wrap-anywhere">{line.title}</span
-						>{#if line.tone === 'wait'}{@render waiting()}{/if}
-					</p>
-				{/key}
+			<div
+				class="overflow-hidden"
+				style:height={open > 0 && open < 1
+					? `${lerp(Math.min(titleHeight, compactTitle), titleHeight, open)}px`
+					: undefined}
+			>
+				<div class="grid" bind:offsetHeight={titleHeight}>
+					{#key line.title}
+						<p
+							class={cn(
+								'col-start-1 row-start-1 flex items-center gap-2 self-start font-semibold',
+								sheet && 'leading-5',
+								line.tone === 'alert' && 'text-destructive'
+							)}
+							in:swap
+							out:swap
+						>
+							<span bind:this={title} class={cn('min-w-0 wrap-anywhere', !open && 'line-clamp-2')}
+								>{line.title}</span
+							>{#if line.tone === 'wait'}{@render waiting()}{/if}
+						</p>
+					{/key}
+				</div>
 			</div>
 			<!-- Below expanded only sight loses this row; screen readers still hear it. -->
 			<div class="overflow-hidden" style:height="{open * detailHeight}px" style:opacity={open}>
