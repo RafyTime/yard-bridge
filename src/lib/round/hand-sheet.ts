@@ -63,11 +63,9 @@ export function startDrag({
 		/** The height a finger lifted at `time` leaves the sheet at. */
 		release(time: number) {
 			if (time - last.at > rested || Math.abs(speed) < flick) return settle(Math.round);
-			// The next height from where the drag began, or the nearest one when the finger went further.
+			// Up to the next height from where the drag began, never past it.
 			const next = positionOf(level) + 1;
-			return settle(
-				speed > 0 ? (at) => Math.max(Math.round(at), Math.min(Math.ceil(at), next)) : Math.floor
-			);
+			return settle(speed > 0 ? (at) => Math.min(Math.ceil(at), next) : Math.floor);
 		},
 		/** The height when the system takes the gesture over. */
 		cancel: () => settle(Math.round)

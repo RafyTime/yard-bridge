@@ -89,8 +89,9 @@
 
 	const fullHeight = () => fullHandHeight(layoutHand(table.hand, body?.clientWidth || 328).rows);
 	function statusHeights() {
-		// The scroll height counts lines that compact cuts off.
-		const full = title?.scrollHeight ?? 0;
+		// The scroll height counts lines that compact cuts off. A title that comes back while it is
+		// still fading out isn't bound again, so its row stands in.
+		const full = title?.scrollHeight ?? titleHeight;
 		const below = Math.max(20, line.detail && detail ? detail.offsetHeight : 0);
 		return {
 			compact: Math.max(statusRow.compact, Math.min(full, compactTitle)),
@@ -148,7 +149,7 @@
 	// Where your turn puts the sheet, when it began during this drag.
 	let raised: Level | null = null;
 	function down(event: PointerEvent & { currentTarget: HTMLElement }) {
-		if (!event.isPrimary || event.button) return;
+		if (drag || !event.isPrimary || event.button) return;
 		event.currentTarget.setPointerCapture(event.pointerId);
 		press = { id: event.pointerId, y: event.clientY, at: event.timeStamp };
 		dragged = false;

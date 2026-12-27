@@ -181,7 +181,10 @@
 	// when expanded, so a scrolled table holds still as the sheet moves.
 	let panelHeight = $state(0);
 	let panelReserve = $state(0);
-	let moves: HTMLElement | undefined = $state();
+	// The action row on your turn and on others'. Each keeps its own binding, since a row that comes
+	// back before it has faded out isn't bound again.
+	let ownMoves: HTMLElement | undefined = $state();
+	let otherMoves: HTMLElement | undefined = $state();
 	// How tall the panel can get before it covers the last-move pill, wherever the table is scrolled.
 	let tableArea: HTMLElement | undefined = $state();
 	let lastMoveArea: HTMLElement | undefined = $state();
@@ -647,7 +650,7 @@
 					{line}
 					seat={seatOf(game, line.seatId)}
 					room={roomBelowLastMove}
-					moves={() => moves}
+					moves={() => (isTurn ? ownMoves : otherMoves)}
 					bind:height={panelHeight}
 					onreserve={(height) => (panelReserve = height)}
 				>
@@ -765,7 +768,7 @@
 								<div class="grid">
 									{#if isTurn}
 										<div
-											bind:this={moves}
+											bind:this={ownMoves}
 											class="col-start-1 row-start-1 flex flex-col gap-2 self-start"
 											transition:appear
 										>
@@ -865,7 +868,11 @@
 											{/if}
 										</div>
 									{:else}
-										<div bind:this={moves} class="col-start-1 row-start-1 grid" transition:appear>
+										<div
+											bind:this={otherMoves}
+											class="col-start-1 row-start-1 grid"
+											transition:appear
+										>
 											<Button class="min-h-12 text-base short:min-h-11" disabled
 												>{holdingResult
 													? m.round_play()
