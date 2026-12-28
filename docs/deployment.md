@@ -30,7 +30,7 @@ target Convex deployment.
 - `AUTH_RESEND_KEY` and `AUTH_EMAIL_FROM` for the verified sender.
 - `SITE_URL` for the frontend origin.
 - `JWT_PRIVATE_KEY` and `JWKS` for session signing. Generate a matching pair with
-  `bun scripts/generate-auth-keys.mjs > .env.auth.local` and copy both values into
+  `vp node scripts/generate-auth-keys.mjs > .env.auth.local` and copy both values into
   Convex. Omit the dotenv quotes around the private key. Rotating the pair
   invalidates existing access tokens.
 
