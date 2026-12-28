@@ -8,7 +8,7 @@ export default defineConfig({
 		? [['github'], ['list'], ['json', { outputFile: 'playwright-report.json' }]]
 		: 'list',
 	use: { trace: 'retain-on-failure' },
-	// test:e2e builds first; this server always previews that build.
+	// Expects a static build in build/ (via test:e2e locally or the build step in CI).
 	webServer: { command: 'bun run preview --host 127.0.0.1 --port 4173 --strictPort', port: 4173 },
 	testMatch: '**/*.e2e.{ts,js}',
 	projects: [

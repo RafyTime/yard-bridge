@@ -81,7 +81,7 @@ jobs:
       - name: Browser tests (${{ matrix.project }})
         run: bunx playwright test --project=${{ matrix.project }}
       - name: Report flaky or failed tests
-        if: always() && hashFiles('playwright-report.json') != ''
+        if: ${{ !cancelled() && hashFiles('playwright-report.json') != '' }}
         env:
           PROJECT_NAME: ${{ matrix.project }}
         run: |
@@ -91,7 +91,7 @@ jobs:
             const flaky = [];
             const failed = [];
             const walk = (suite, parents = []) => {
-              const titles = suite.title ? [...parents, suite.title] : parents;
+              const titles = suite.title && suite.title !== suite.file ? [...parents, suite.title] : parents;
               for (const spec of suite.specs ?? []) {
                 for (const test of spec.tests ?? []) {
                   const label = `${spec.file}:${spec.line} — ${[...titles, spec.title].join(" › ")}`;
@@ -102,7 +102,6 @@ jobs:
               for (const child of suite.suites ?? []) walk(child, titles);
             };
             for (const suite of report.suites ?? []) walk(suite);
-            for (const item of flaky) console.log(`::warning title=Flaky test (${process.env.PROJECT_NAME})::${item}`);
             if (flaky.length || failed.length) {
               const lines = [`### Browser tests (${process.env.PROJECT_NAME})`];
               if (failed.length) {
@@ -115,7 +114,7 @@ jobs:
             }
           '
       - name: Upload Playwright failure and retry traces
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-results-${{ matrix.project }}
@@ -128,7 +127,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [checks, e2e]
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - name: Verify all quality jobs passed
         run: |
