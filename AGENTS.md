@@ -8,11 +8,12 @@
 
 ## Verification
 
-Run `bun run quality` after completing a unit of work. Vite+ owns formatting,
-JS/TS correctness linting, and Vitest; ESLint preserves Svelte and existing TS rules.
-Frontend checks generate Paraglide before Svelte diagnostics; backend and worker
-checks use separate TypeScript projects. See README's Quality checks and CI for
-runtime pins, tool configuration ownership, and isolated validation.
+**Onyx CI-first pilot** (evaluate after two real dev rounds before considering Rig):
+
+- Run focused local checks for the files changed (targeted lint, typecheck, or unit/Convex tests; see `docs/development.md#toolchain-and-ci` and `README.md` for commands and runtime pins).
+- Delegate heavy gates (full `bun run quality`, static build, and Playwright/browser suites) to GitHub-hosted CI (`.github/workflows/ci.yml`).
+- Safe WIP task-branch pushes are pre-authorized to trigger CI: fast-forward pushes to a non-default task branch only.
+- All other approval boundaries remain unchanged: ask before opening or merging PRs, pushing to `main`, force-pushing or rewriting history, or touching deployments.
 
 ## Agent skills
 
