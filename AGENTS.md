@@ -5,7 +5,7 @@
 **Onyx CI-first pilot**:
 
 - Run focused local checks for the files changed (targeted lint, typecheck, or unit/Convex tests; see `docs/development.md#toolchain-and-ci` and `README.md` for commands and runtime pins).
-- Delegate heavy gates (full `vD run quality`, static build, and Playwright/browser suites) to GitHub-hosted CI (`.github/workflows/ci.yml`).
+- Delegate heavy gates (full `vp run quality`, static build, and Playwright/browser suites) to GitHub-hosted CI (`.github/workflows/ci.yml`).
 - Safe WIP task-branch pushes are pre-authorized to trigger CI: fast-forward pushes to a non-default task branch only.
 - All other approval boundaries remain unchanged: ask before opening or merging PRs, pushing to `main`, force-pushing or rewriting history, or touching deployments.
 
