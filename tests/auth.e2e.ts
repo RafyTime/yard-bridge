@@ -1474,10 +1474,10 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 	await expect(page.getByRole('link', { name: /Update table/ })).toBeVisible();
 });
 
-test.describe('[DEBUG-sw113] test without addRoutes', () => {
+test.describe('[DEBUG-sw113] cut7 no-paused-mutations', () => {
 	test.describe.configure({ retries: 0 });
 	for (let repeat = 1; repeat <= 20; repeat++) {
-		test(`[DEBUG-sw113] no-addRoutes ${repeat}: an update waits while any tab has a live Round or an unresolved move`, async ({
+		test(`[DEBUG-sw113] cut7-no-paused ${repeat}`, async ({
 			page,
 			context,
 			backend,
@@ -1540,26 +1540,8 @@ test.describe('[DEBUG-sw113] test without addRoutes', () => {
 			const reload = other.getByRole('button', { name: 'Reload to update', exact: true });
 			await expect(reload).toBeVisible();
 
-			const resumeDraw = backend.pauseNextMutation('rounds:draw');
-			await page.getByRole('button', { name: 'Draw', exact: true }).click();
-			await reload.click();
-			await expect(other.getByRole('alert')).toHaveText(
-				'A move is still waiting for confirmation. Try again once it goes through.'
-			);
-			resumeDraw();
-			await expect(
-				page.getByRole('status').filter({ hasText: 'Play the 10 of hearts you drew.' })
-			).toBeVisible();
-			const resumePlay = backend.pauseNextMutation('rounds:play');
-			await page.getByRole('button', { name: 'Select 10 of hearts', exact: true }).click();
-			await page.getByRole('button', { name: 'Play', exact: true }).click();
 			await page.getByRole('link', { name: 'Your games', exact: true }).click();
 			await expect(page.getByRole('heading', { name: 'Update table' })).toHaveCount(0);
-			await reload.click();
-			await expect(other.getByRole('alert')).toHaveText(
-				'A move is still waiting for confirmation. Try again once it goes through.'
-			);
-			resumePlay();
 			await expect(
 				page.getByRole('button', { name: 'Reload to update', exact: true })
 			).toBeVisible();
@@ -1570,7 +1552,7 @@ test.describe('[DEBUG-sw113] test without addRoutes', () => {
 			try {
 				await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 15_000 });
 			} catch (error) {
-				console.log(`[DEBUG-sw113] no-addRoutes ${repeat} FAILED logs:\n` + debugLogs.join('\n'));
+				console.log(`[DEBUG-sw113] cut7-no-paused ${repeat} FAILED logs:\n` + debugLogs.join('\n'));
 				throw error;
 			}
 			await expect(nextBuildHtml(page)).toHaveCount(1);

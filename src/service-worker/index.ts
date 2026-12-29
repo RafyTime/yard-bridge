@@ -10,6 +10,15 @@ const cacheName = `${cachePrefix}${version}`;
 const shellPaths = new Set<string>(
 	[...immutable, ...assets, ...prerendered].map(({ path }) => resolve(path as Path))
 );
+declare global {
+	interface ExtendableEvent {
+		/** Static routing, on install events only; TypeScript's lib doesn't describe it yet. */
+		addRoutes?(rule: { condition: { urlPattern: string }; source: 'cache' }): Promise<void>;
+	}
+}
+
+// The build's hashed files live next to the worker script.
+const immutablePattern = new URL('_app/immutable/*', worker.location.href).pathname;
 
 /**
  * Hosts may vary build files by `Origin`, which module scripts send and these requests don't. The
@@ -29,10 +38,19 @@ async function cacheWithoutVary(cache: Cache, path: string) {
 // until a player applies the update, which every tab then adopts on its next controller change.
 worker.addEventListener('install', (event) => {
 	event.waitUntil(
-		(async () => {
-			const cache = await caches.open(cacheName);
-			await Promise.all([...shellPaths].map((path) => cacheWithoutVary(cache, path)));
-		})()
+		Promise.all([
+			(async () => {
+				const cache = await caches.open(cacheName);
+				await Promise.all([...shellPaths].map((path) => cacheWithoutVary(cache, path)));
+			})(),
+			// Hashed build files never change, so any cached copy serves them without starting the
+			// worker. Chromium otherwise fetches the page's modulepreloads outside the worker and warns
+			// of a "cross-world service worker resource mismatch" on every controlled load.
+			event
+				.addRoutes?.({ condition: { urlPattern: immutablePattern }, source: 'cache' })
+				// The fetch handler below still serves these files where routing isn't supported.
+				.catch((error: unknown) => console.warn('Service worker routes were not added', error))
+		])
 	);
 });
 
