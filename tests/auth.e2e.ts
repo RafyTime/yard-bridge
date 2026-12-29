@@ -1477,7 +1477,60 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 test.describe('[DEBUG-sw113] minimal takeover cuts', () => {
 	test.describe.configure({ retries: 0 });
 	for (let repeat = 1; repeat <= 20; repeat++) {
-		test(`[DEBUG-sw113] cut3-signed-in ${repeat}`, async ({
+		test(`[DEBUG-sw113] cut5-switch-accounts ${repeat}`, async ({
+			page,
+			context,
+			backend,
+			deployment
+		}) => {
+			test.skip(test.info().project.name !== 'chromium', 'Chromium-only temporary repro');
+			await page.goto(deployment.url('/'));
+			await signInAs(page, backend, 'host@example.com');
+			await switchAccount(page, backend, deployment.url('/'), 'guest@example.com');
+			await switchAccount(page, backend, deployment.url('/'), 'host@example.com');
+			await switchAccount(page, backend, deployment.url('/'), 'guest@example.com');
+			deployment.release();
+			const other = await context.newPage();
+			const debugLogs: string[] = [];
+			const t0 = Date.now();
+			const cdp = await context.newCDPSession(other);
+			await cdp.send('ServiceWorker.enable');
+			cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+				for (const v of versions) {
+					debugLogs.push(
+						`[+${Date.now() - t0}ms][cdp] sw v=${v.versionId} status=${v.status} running=${v.runningStatus} clients=${v.controlledClients?.length ?? 0}`
+					);
+				}
+			});
+			for (const [label, tab] of [
+				['page', page],
+				['other', other]
+			] as const) {
+				tab.on('console', (msg) => {
+					const text = msg.text();
+					if (text.includes('[DEBUG-sw113]') || text.includes('Update did not take over')) {
+						debugLogs.push(`[+${Date.now() - t0}ms][${label}] ${text}`);
+					}
+				});
+			}
+			await other.goto(deployment.url('/'));
+			const reload = other.getByRole('button', { name: 'Reload to update', exact: true });
+			await expect(reload).toBeVisible();
+			await reload.click();
+			try {
+				await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 12_000 });
+			} catch (error) {
+				console.log(
+					`[DEBUG-sw113] cut5-switch-accounts ${repeat} FAILED logs:\n` + debugLogs.join('\n')
+				);
+				throw error;
+			}
+			await expect(nextBuildHtml(page)).toHaveCount(1);
+		});
+	}
+
+	for (let repeat = 1; repeat <= 20; repeat++) {
+		test(`[DEBUG-sw113] cut6-blocked-clicks ${repeat}`, async ({
 			page,
 			context,
 			backend,
@@ -1522,70 +1575,29 @@ test.describe('[DEBUG-sw113] minimal takeover cuts', () => {
 			await other.goto(deployment.url('/'));
 			const reload = other.getByRole('button', { name: 'Reload to update', exact: true });
 			await expect(reload).toBeVisible();
-			await reload.click();
-			try {
-				await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 12_000 });
-			} catch (error) {
-				console.log(`[DEBUG-sw113] cut3-signed-in ${repeat} FAILED logs:\n` + debugLogs.join('\n'));
-				throw error;
-			}
-			await expect(nextBuildHtml(page)).toHaveCount(1);
-		});
-	}
-
-	for (let repeat = 1; repeat <= 20; repeat++) {
-		test(`[DEBUG-sw113] cut4-with-locks ${repeat}`, async ({ page, context, deployment }) => {
-			test.skip(test.info().project.name !== 'chromium', 'Chromium-only temporary repro');
-			await page.goto(deployment.url('/'));
-			await page.evaluate(async () => {
-				await navigator.serviceWorker.ready;
-				if (navigator.serviceWorker.controller) return;
-				await new Promise<void>((resolve) =>
-					navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {
-						once: true
-					})
-				);
-			});
-			deployment.release();
-			const other = await context.newPage();
-			const debugLogs: string[] = [];
-			const t0 = Date.now();
-			const cdp = await context.newCDPSession(other);
-			await cdp.send('ServiceWorker.enable');
-			cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
-				for (const v of versions) {
-					debugLogs.push(
-						`[+${Date.now() - t0}ms][cdp] sw v=${v.versionId} status=${v.status} running=${v.runningStatus} clients=${v.controlledClients?.length ?? 0}`
-					);
-				}
-			});
-			for (const [label, tab] of [
-				['page', page],
-				['other', other]
-			] as const) {
-				tab.on('console', (msg) => {
-					const text = msg.text();
-					if (text.includes('[DEBUG-sw113]') || text.includes('Update did not take over')) {
-						debugLogs.push(`[+${Date.now() - t0}ms][${label}] ${text}`);
-					}
-				});
-			}
-			await other.goto(deployment.url('/'));
-			const reload = other.getByRole('button', { name: 'Reload to update', exact: true });
-			await expect(reload).toBeVisible();
 			await page.evaluate(
 				() =>
 					new Promise<void>((taken) => {
-						void navigator.locks.request('yard-bridge:play', { mode: 'shared' }, () => {
-							taken();
-							return new Promise<void>((release) =>
-								Object.assign(window, { releaseCutLock: release })
-							);
+						const released = new Promise<void>((release) =>
+							Object.assign(window, { releaseCutLock: release })
+						);
+						void navigator.locks.request('yard-bridge:play:live-round', { mode: 'shared' }, () => {
+							void navigator.locks.request('yard-bridge:play', { mode: 'shared' }, () => {
+								taken();
+								return released;
+							});
+							return released;
 						});
 					})
 			);
-			await reload.click();
-			await expect(other.getByRole('alert')).toBeVisible();
+			for (let i = 0; i < 3; i++) {
+				await reload.click();
+				await expect(
+					other
+						.getByRole('alert')
+						.filter({ hasText: 'A round is in play in an open Yard Bridge tab.' })
+				).toBeVisible();
+			}
 			await page.evaluate(() =>
 				(window as Window & { releaseCutLock?: () => void }).releaseCutLock?.()
 			);
@@ -1597,7 +1609,7 @@ test.describe('[DEBUG-sw113] minimal takeover cuts', () => {
 				await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 12_000 });
 			} catch (error) {
 				console.log(
-					`[DEBUG-sw113] cut4-with-locks ${repeat} FAILED logs:\n` + debugLogs.join('\n')
+					`[DEBUG-sw113] cut6-blocked-clicks ${repeat} FAILED logs:\n` + debugLogs.join('\n')
 				);
 				throw error;
 			}
