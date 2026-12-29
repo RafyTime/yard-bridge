@@ -226,11 +226,17 @@ class Updates {
 	 * intact, then reloads every open tab into the new build.
 	 */
 	async #recoverTakeover(worker: ServiceWorker) {
+		const controller = new AbortController();
+		const timeout = setTimeout(() => controller.abort(), takeoverTimeout);
 		try {
-			const probe = await fetch(worker.scriptURL, { cache: 'no-store' });
+			const probe = await fetch(worker.scriptURL, {
+				cache: 'no-store',
+				signal: controller.signal
+			});
 			if (!probe.ok) throw new Error(`Service worker check answered ${probe.status}`);
 			const registration = await this.#registration;
 			await registration?.unregister();
+			clearTimeout(timeout);
 			this.#channel?.postMessage('reload');
 			location.reload();
 			await new Promise<never>(() => {});
@@ -238,6 +244,8 @@ class Updates {
 			console.error('Update recovery failed', error);
 			this.applyIssue = 'failed';
 			this.applying = false;
+		} finally {
+			clearTimeout(timeout);
 		}
 	}
 
