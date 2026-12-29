@@ -63,7 +63,9 @@ worker.addEventListener('message', (event) => {
 		return;
 	}
 	if (event.data === skipWaitingMessage) {
-		source?.postMessage(`[DEBUG-sw113] sw:${version} message-received inFlightFetches=${inFlightFetches}`);
+		source?.postMessage(
+			`[DEBUG-sw113] sw:${version} message-received inFlightFetches=${inFlightFetches}`
+		);
 		event.waitUntil(
 			worker
 				.skipWaiting()
