@@ -425,7 +425,8 @@
 				legalBatch(table, chosen)}
 			{@const needsSuit = chosen.at(-1)?.rank === 'J'}
 
-			<!-- Opponents across the top, with the turn and the Host marked. -->
+			<!-- Opponents across the top, with the turn and the Host marked. Names shorten only when the
+			     row runs out of room. -->
 			<ul
 				class="flex justify-center gap-4 px-3 pt-2 sm:gap-10 short:pt-1"
 				aria-label={m.lobby_players()}
@@ -437,7 +438,7 @@
 					<li
 						bind:this={seatElements[seat.id]}
 						class={cn(
-							'flex w-20 flex-col items-center gap-1 transition-opacity duration-200',
+							'flex min-w-20 flex-col items-center gap-1 transition-opacity duration-200',
 							!held && 'opacity-40'
 						)}
 						aria-current={turn ? 'true' : undefined}

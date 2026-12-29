@@ -271,7 +271,7 @@
 	"round_new": "Нова",
 	"round_drawn_note": "Ви щойно взяли цю карту. Покладіть її зараз.",
 	"round_select_card": "Вибрати: {card}",
-	"round_waiting": "Чекаємо на {name}…",
+	"round_waiting": "Чекаємо на {name}",
 	"round_choose_suit_waiting": "{name} обирає масть для початкового валета.",
 	"round_cover_waiting": "{name} має накрити шістку.",
 	"round_drawn_waiting": "{name} має покласти взяту карту.",

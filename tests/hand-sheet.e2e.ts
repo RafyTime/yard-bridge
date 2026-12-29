@@ -17,7 +17,7 @@ async function openTable(page: Page, backend: Backend) {
 		backend,
 		dealDeck([cards('Kh 10d Ks Kd'), cards('7h 8d Qc 6c 7s')], card('9h'))
 	);
-	await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+	await expect(roundStatus(page)).toHaveText('Waiting for Mila');
 	return gameURL;
 }
 
@@ -157,7 +157,7 @@ test('a compact sheet keeps the last move clear on the smallest phone in Ukraini
 
 	// On another turn too, the table keeps its room whatever the sheet's height.
 	await setTurn(backend, { hand: twenty, isTurn: false });
-	await expect(roundStatus(page)).toHaveText('Чекаємо на Mila…');
+	await expect(roundStatus(page)).toHaveText('Чекаємо на Mila');
 	const tableRoom = () =>
 		panelOf(page).evaluate((panel) => panel.previousElementSibling!.scrollHeight);
 	await restingHeight(page);
@@ -273,7 +273,7 @@ test('turns, drags, flicks, taps and the arrow move the hand sheet between its h
 
 	// Turns that pass faster than the sheet moves still end at the last one's height.
 	for (const isTurn of [false, true, false, true, false]) await setTurn(backend, { isTurn });
-	await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+	await expect(roundStatus(page)).toHaveText('Waiting for Mila');
 	expect(await restingHeight(page)).toBe(compact);
 	expect(await pile.boundingBox()).toEqual(table);
 });
@@ -315,7 +315,7 @@ test('a Pending effect is accepted or cancelled with a chosen Ace, compact and e
 		await restingHeight(page);
 		await ace('diamonds').click();
 		await cancelWith('diamonds').click();
-		await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+		await expect(roundStatus(page)).toHaveText('Waiting for Mila');
 		await expect(page.getByRole('img', { name: 'A of diamonds', exact: true })).toBeVisible();
 	}
 });

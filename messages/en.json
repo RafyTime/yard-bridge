@@ -267,7 +267,7 @@
 	"round_new": "New",
 	"round_drawn_note": "You just drew this card. Play it now.",
 	"round_select_card": "Select {card}",
-	"round_waiting": "Waiting for {name}…",
+	"round_waiting": "Waiting for {name}",
 	"round_choose_suit_waiting": "{name} chooses the suit for the opening Jack.",
 	"round_cover_waiting": "{name} must cover the 6.",
 	"round_drawn_waiting": "{name} drew a playable card and must play it.",
