@@ -63,7 +63,6 @@ function pick<T>(items: readonly T[]): T {
 	return items[Math.floor(Math.random() * items.length)]!;
 }
 
-/** A random adjective-and-animal name, always a valid username. */
 export function randomUsername() {
 	return `${pick(adjectives)} ${pick(animals)}`;
 }
@@ -107,7 +106,6 @@ export const avatarValidator = v.object({
 });
 export type Avatar = Infer<typeof avatarValidator>;
 
-/** A random illustration and color, picked independently. */
 export function randomAvatar(): Avatar {
 	return { illustration: pick(avatarIllustrations), color: pick(avatarColors) };
 }
@@ -131,7 +129,6 @@ export function profileOf(user: Doc<'users'>) {
 	return { username: user.username ?? fallback.username, avatar: user.avatar ?? fallback.avatar };
 }
 
-/** Return-validator fields for views that show a Player Profile. */
 export const profileFields = { username: v.string(), avatar: avatarValidator };
 
 export const sameAvatar = (a: Avatar, b: Avatar) =>
@@ -173,7 +170,6 @@ export function fnv1a(text: string) {
 	return hash >>> 0;
 }
 
-// A 4-character code from 20 bits of a hash.
 function codeOf(text: string) {
 	const hash = fnv1a(text);
 	let code = '';

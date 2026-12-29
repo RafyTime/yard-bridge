@@ -1,5 +1,4 @@
 <script lang="ts">
-	// The Host deals the first Round from the lobby once every Seat has reviewed the rules.
 	import { useConvexClient } from 'convex-svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';

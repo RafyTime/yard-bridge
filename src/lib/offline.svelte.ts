@@ -12,11 +12,9 @@ type Auth = ReturnType<typeof useAuth>;
 /** The last confirmed views of one account, kept in this browser to read while offline. */
 export type SavedViews = {
 	account: string;
-	/** When the server last confirmed these views. */
 	syncedAt: number;
 	profile: FunctionReturnType<typeof api.players.viewer> | null;
 	games: FunctionReturnType<typeof api.games.list> | null;
-	/** The Game opened last, kept in sync while the connection is live. */
 	game: SavedGame | null;
 };
 
@@ -94,7 +92,6 @@ function accountOf(token: string | null) {
 	}
 }
 
-/** The server's answer to a Seat that no longer has access to a Game. */
 const revoked = (error: unknown) =>
 	error instanceof ConvexError && error.data === 'Game unavailable';
 
@@ -106,14 +103,11 @@ class Offline {
 	#connectionCount = $state(0);
 	/** The connection failed or dropped since the last confirmed sync. */
 	#degraded = $state(browser && !navigator.onLine);
-	/** The account the server confirmed on the current connection. */
 	#confirmedAccount = $state<string | null>(null);
-	/** Current results of the saved queries, read once a sync is confirmed. */
 	#results: {
 		profile: () => SavedViews['profile'] | undefined;
 		games: () => SavedViews['games'] | undefined;
 	} | null = null;
-	/** Current results of the saved Game's queries. */
 	#gameResults: {
 		gameId: Id<'games'>;
 		view: () => SavedGame['view'] | undefined;
@@ -131,7 +125,6 @@ class Offline {
 	#backOnlineTimer: ReturnType<typeof setTimeout> | undefined;
 	/** Briefly true after a fresh authorized sync ends an offline or reconnecting spell. */
 	backOnline = $state(false);
-	/** The account whose session this browser holds, known without a connection. */
 	readonly account: string | null;
 	/** Saved views of the signed-in account only; another account's never show. */
 	readonly saved: SavedViews | null;
@@ -140,7 +133,6 @@ class Offline {
 		if (!this.#degraded) return 'connecting';
 		return this.#online ? 'reconnecting' : 'offline';
 	});
-	/** Data-changing actions wait for a fresh authorized sync. */
 	readonly readOnly = $derived(this.status === 'offline' || this.status === 'reconnecting');
 
 	constructor(client: ConvexClient, auth: Auth) {
@@ -181,7 +173,6 @@ class Offline {
 				removeEventListener('storage', storage);
 			};
 		});
-		// Signing out, here or in another tab, discards the saved views.
 		$effect(() => {
 			if (!auth.isLoading && auth.token === null) this.#purge();
 		});
@@ -254,7 +245,6 @@ class Offline {
 		this.#degraded = true;
 	}
 
-	/** Asks the server who this session is on each new connection or token. */
 	#confirmSync() {
 		const token = this.#auth.token;
 		const account = this.account;
@@ -292,7 +282,6 @@ class Offline {
 		this.#backOnlineTimer = setTimeout(() => (this.backOnline = false), backOnlineFor);
 	}
 
-	/** Saves the Player Profile and Game list each time the server sends them. */
 	#saveConfirmedViews() {
 		const account = this.account;
 		if (!account || !this.#auth.isAuthenticated) return;
@@ -318,7 +307,6 @@ class Offline {
 		};
 	}
 
-	/** Saves the synced Game's view and latest Round each time the server sends either. */
 	#saveSyncedGame() {
 		const account = this.account;
 		const gameId = this.#synced;
@@ -366,7 +354,6 @@ class Offline {
 		this.#save(account, { game: { view, round, openedAt } });
 	}
 
-	/** Forgets a saved Game once the server confirms this account lost access to it. */
 	#gameFailed(account: string, gameId: Id<'games'>, error: unknown) {
 		if (!revoked(error) || !this.#connected || !this.#confirmed() || this.account !== account)
 			return;
@@ -393,7 +380,6 @@ class Offline {
 		this.#write({ ...base, ...known, syncedAt: Date.now() });
 	}
 
-	/** The saved views are current as of now. */
 	#touch() {
 		this.#reread();
 		if (this.saved) this.#write({ ...this.saved, syncedAt: Date.now() });
@@ -436,7 +422,6 @@ class Offline {
 	}
 }
 
-/** Reads a subscription's latest result, or nothing while it has none or failed. */
 function currentResult<T>(subscription: { getCurrentValue: () => T | undefined }) {
 	return () => {
 		try {
@@ -447,7 +432,6 @@ function currentResult<T>(subscription: { getCurrentValue: () => T | undefined }
 	};
 }
 
-/** Reads a subscription's current failure, or null while it has a result or none yet. */
 function currentError(subscription: { getCurrentValue: () => unknown }) {
 	return () => {
 		try {
@@ -461,7 +445,6 @@ function currentError(subscription: { getCurrentValue: () => unknown }) {
 
 const contextKey = Symbol('offline');
 
-/** Tracks the connection and saved views for the app; call once in the root layout. */
 export function setupOffline(client: ConvexClient, auth: Auth) {
 	return setContext(contextKey, new Offline(client, auth));
 }

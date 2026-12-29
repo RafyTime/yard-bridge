@@ -36,7 +36,6 @@
 	const step = $derived(signedIn ? 3 : sentTo === null ? 1 : 2);
 	const totalSteps = $derived(install.offered || offering ? 3 : 2);
 
-	// Each step slides in; reduced motion swaps steps instantly.
 	const stepIn = () => ({ y: 8, duration: prefersReducedMotion.current ? 0 : 200 });
 
 	$effect(() => {

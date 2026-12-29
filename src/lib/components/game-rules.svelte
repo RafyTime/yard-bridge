@@ -248,7 +248,6 @@
 {/snippet}
 
 {#snippet review()}
-	<!-- Phones get a bottom drawer, wider screens a dialog; both share the same contents. -->
 	{#if desktop.current}<Dialog.Root bind:open={reviewOpen}
 			><Dialog.Trigger class={cn(buttonVariants(), 'min-h-12 w-full')}
 				>{m.rules_review_start()}</Dialog.Trigger

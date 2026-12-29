@@ -28,7 +28,6 @@ const gameView = gameSummary.extend({
 	isHost: v.boolean(),
 	viewerSeatId: v.id('seats'),
 	canStart: v.boolean(),
-	// Seats that voted to abandon the Game so far; empty when no abandonment is proposed.
 	abandonVotes: v.array(v.id('seats')),
 	seats: v.array(seatView)
 });
@@ -218,7 +217,6 @@ export const invitation = query({
 			v.literal('approved')
 		),
 		gameId: v.union(v.id('games'), v.null()),
-		// Shown on the waiting screen while the Host needs it to tell this request apart.
 		code: v.union(v.string(), v.null())
 	}),
 	handler: async (ctx, { token }) => {

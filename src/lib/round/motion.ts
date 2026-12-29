@@ -13,7 +13,6 @@ const duration = 220;
 const travel = 420;
 export const still = () => prefersReducedMotion.current;
 
-/** The table's one appear/disappear: a short fade with a slight lift and scale. */
 export function appear(_node: Element, { delay = 0 }: { delay?: number } = {}): TransitionConfig {
 	if (still()) return { duration: 0 };
 	return {
@@ -53,13 +52,11 @@ export function leave(node: Element, { card }: { card: Card }): TransitionConfig
 
 /** `out:` transition for the discard pile's old top card: it fades out under the new one. */
 export function sink(node: Element): TransitionConfig {
-	// Timed like `appear`, but it only fades, and stays beneath the card that replaces it.
 	return { ...appear(node), css: (t) => `opacity: ${t}; z-index: 0` };
 }
 
 const centre = (rect: DOMRect) => [rect.left + rect.width / 2, rect.top + rect.height / 2];
 
-/** `in:` transition: the node lands in place, coming from wherever `from` sits on screen. */
 export function arrive(
 	node: Element,
 	{ from, delay = 0 }: { from: () => Element | null | undefined; delay?: number }
@@ -80,7 +77,6 @@ export function arrive(
 	};
 }
 
-/** Sends `count` face-down copies of `from` over to `to`, such as cards an opponent draws. */
 export function deal(from: Element | undefined, to: Element | undefined, count: number) {
 	if (!from || !to || still()) return;
 	const source = from.getBoundingClientRect();
@@ -116,7 +112,6 @@ export function deal(from: Element | undefined, to: Element | undefined, count: 
 	}
 }
 
-/** Duration for `animate:flip` when cards reflow. */
 export const reflow = () => (still() ? 0 : 250);
 
 /** Flies a face-up copy of `card` from `from` onto `to`, in `layer` above the whole page, so it

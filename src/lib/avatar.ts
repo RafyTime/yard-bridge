@@ -8,15 +8,12 @@ type Illustration = {
 	/** Head corner radius: 11 is the round face, 6 the square one. */
 	radius: number;
 	sleepy?: boolean;
-	/** Drawn behind the head (hair, headphone band). */
 	back?: (paint: Paint) => string;
-	/** Drawn over the head (hats, glasses, beard). */
 	front?: (paint: Paint) => string;
 	/** Beards cover the mouth, so the smile switches to the face colour. */
 	mouthOnInk?: boolean;
 };
 
-/** A light background and a dark ink that pairs with it. */
 export const avatarPalette = {
 	sky: { background: '#d9e9ff', ink: '#243b66' },
 	lilac: { background: '#e4dcff', ink: '#48336e' },

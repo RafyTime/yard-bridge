@@ -16,7 +16,6 @@ export async function requirePlayer(ctx: QueryCtx) {
 	return { ...user, email: user.email };
 }
 
-/** An account that must exist, such as one a Seat or Seat request points at. */
 export async function getUser(ctx: QueryCtx, userId: Id<'users'>) {
 	const user = await ctx.db.get('users', userId);
 	if (!user) throw new Error(`User ${userId} not found`);

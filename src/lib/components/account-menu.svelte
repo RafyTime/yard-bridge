@@ -39,7 +39,6 @@
 		signedIn: boolean;
 		/** Null while signed out or while the session's identity is still loading. */
 		viewer: FunctionReturnType<typeof api.players.viewer> | null;
-		/** The profile is a saved view: changes and sign-out wait for a fresh sync. */
 		readOnly: boolean;
 	} = $props();
 
@@ -236,7 +235,6 @@
 				variant="outline"
 				value={userPrefersMode.current}
 				onValueChange={(value) => {
-					// mode-watcher applies the class and persists the choice in localStorage.
 					if (isMode(value)) setMode(value);
 				}}
 				aria-label={m.settings_appearance()}

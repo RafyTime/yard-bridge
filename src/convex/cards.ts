@@ -11,7 +11,6 @@ export const cardValidator = v.object({
 });
 export type Card = Infer<typeof cardValidator>;
 
-// The unshuffled 36-card deck, suit by suit, that every Round shuffles.
 export const orderedDeck: readonly Card[] = suits.flatMap((suit) =>
 	ranks.map((rank) => ({ suit, rank }))
 );
@@ -33,7 +32,6 @@ export type Effect = Infer<typeof effectValidator>;
 export const sameCard = (left: Card, right: Card) =>
 	left.rank === right.rank && left.suit === right.suit;
 
-// A stable identity for a card, such as a keyed `{#each}` block.
 export const cardKey = (card: Card) => `${card.rank}:${card.suit}`;
 
 // Convex seeds Math.random independently for each mutation and preserves it on retries.

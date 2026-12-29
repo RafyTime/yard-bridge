@@ -32,14 +32,12 @@
 		ontoggle
 	}: {
 		hand: readonly Card[];
-		/** The ordered group being arranged. */
 		chosen: readonly Card[];
 		/** A drawn card that must be played (#59). */
 		drawn: Card | null;
 		isTurn: boolean;
 		disabled: boolean;
 		selectable: (card: Card) => boolean;
-		/** Where newly drawn cards come from. */
 		from: () => Element | null | undefined;
 		/** From 0, the compact row, to 1, the full hand. */
 		open?: number;

@@ -1,5 +1,4 @@
 <script lang="ts">
-	// Host interventions and abandonment votes. Each action asks for confirmation inline first.
 	import { useConvexClient } from 'convex-svelte';
 	import PlayerAvatar from '#lib/components/player-avatar.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -20,12 +19,10 @@
 		table: Round;
 		/** Just the open abandonment vote, as a banner on the table. */
 		banner?: boolean;
-		/** Shows a saved table: every action waits for a fresh authorized sync. */
 		readOnly?: boolean;
 	} = $props();
 	const client = useConvexClient();
 	const offline = useOffline();
-	// Seats neither Eliminated nor removed; only they decide on abandoning the Game.
 	const inPlay = $derived(
 		game.seats.filter((seat) => seat.eliminatedInRound === null && seat.removedInRound === null)
 	);

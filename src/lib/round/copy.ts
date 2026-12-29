@@ -8,7 +8,6 @@ import { getLocale } from '#lib/paraglide/runtime.js';
 
 export type Game = FunctionReturnType<typeof api.games.view>;
 export type Round = FunctionReturnType<typeof api.rounds.view>;
-// A Round event as the table sees it: who made the move and what it was.
 export type RoundEvent = Round['recentMoves'][number];
 export type Seat = Game['seats'][number];
 export type SeatId = Seat['id'];
@@ -21,11 +20,9 @@ export function seatOf(game: Game, id: SeatId) {
 	return seat;
 }
 
-/** The Seat that won a Round by emptying their hand or declaring Bridge, if any. */
 export const winnerOf = ({ ending }: Result) =>
 	ending.kind === 'bridge' || ending.kind === 'emptyHand' ? ending.seatId : null;
 
-/** Round points with their sign, such as "+20", "0" or "-40". */
 export const signedPoints = (points: number) => (points > 0 ? `+${points}` : String(points));
 
 export const suitName = (suit: Suit) =>
@@ -87,7 +84,6 @@ export function describeEvent(game: Game, { seatId, event }: RoundEvent) {
 	}
 }
 
-/** The status line: who it is about, what is happening, and how urgent it is. */
 export type Status = {
 	seatId: SeatId;
 	title: string;
@@ -97,7 +93,6 @@ export type Status = {
 
 type Selection = { chosen: readonly Card[]; jackSuit: Suit | null };
 
-// What the viewer should know right now: the Game's or Round's outcome, or whose turn it is.
 export function statusOf(game: Game, table: Round, selection: Selection): Status {
 	const own = (title: string, detail?: string): Status => ({
 		seatId: game.viewerSeatId,
@@ -115,7 +110,6 @@ export function statusOf(game: Game, table: Round, selection: Selection): Status
 		if (ending.kind === 'exhausted')
 			return own(m.round_result_exhausted_title(), m.round_result_exhausted());
 		const name = seatOf(game, ending.seatId).username;
-		// The winner reads about their own win in the second person.
 		const title =
 			ending.seatId === game.viewerSeatId
 				? ending.kind === 'bridge'
@@ -134,7 +128,6 @@ export function statusOf(game: Game, table: Round, selection: Selection): Status
 	return status;
 }
 
-// Whose turn it is and what they owe, from the viewer's side, while the Round is in play.
 function turnStatus(game: Game, table: Round, { chosen, jackSuit }: Selection): Status {
 	const viewerSeatId = game.viewerSeatId;
 	const nameOf = (id: SeatId) => seatOf(game, id).username;

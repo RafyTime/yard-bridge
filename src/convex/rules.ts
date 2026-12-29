@@ -7,9 +7,7 @@ export const rulesValidator = v.object({
 	kingOfSpades: v.boolean(),
 	handSize: v.number(),
 	openingEffects: v.boolean(),
-	// Which cards may follow the first card of a batch.
 	batchMode: v.union(v.literal('single'), v.literal('same-rank'), v.literal('match')),
-	// Whether a freshly drawn playable card may start a batch rather than play alone.
 	drawnCardBatching: v.boolean(),
 	bridgeDeclaration: bridgeValidator,
 	aceBehavior: v.union(v.literal('skip'), v.literal('cancel')),
@@ -25,7 +23,6 @@ export type RulesConfiguration = Infer<typeof rulesValidator>;
 
 const { batchMode, bridgeDeclaration, aceBehavior, recycleMultiplier, starterPolicy } =
 	rulesValidator.fields;
-// The settings picked from a fixed list, and their choices in the validator's order.
 export type ChoiceSetting =
 	| 'batchMode'
 	| 'bridgeDeclaration'
@@ -40,7 +37,6 @@ export const ruleChoices: { [K in ChoiceSetting]: readonly RulesConfiguration[K]
 	starterPolicy: starterPolicy.members.map((member) => member.value)
 };
 
-// The choice an editor control's string value names, if it names one.
 export function findChoice<T extends string | number>(choices: readonly T[], value: string) {
 	return choices.find((choice) => String(choice) === value);
 }

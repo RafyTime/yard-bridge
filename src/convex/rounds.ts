@@ -70,13 +70,11 @@ export const start = mutation({
 	}
 });
 
-// Read a Round's frozen rules in their current shape.
 const withCurrentRules = (round: Doc<'rounds'>): Round => ({
 	...round,
 	rules: currentRules(round.rules)
 });
 
-// Load a Round and the caller's Seat in its Game, rejecting outsiders.
 async function seatedRound(ctx: MutationCtx, roundId: Id<'rounds'>) {
 	const player = await requirePlayer(ctx);
 	const stored = await ctx.db.get('rounds', roundId);
@@ -137,7 +135,6 @@ export const next = mutation({
 	}
 });
 
-// Save a new Round's deal and its public start event.
 async function deal(
 	ctx: MutationCtx,
 	{
@@ -171,7 +168,6 @@ export const view = query({
 		// Server-decided moves for this viewer; both stay empty outside the viewer's turn.
 		playable: v.array(cardValidator),
 		canDraw: v.boolean(),
-		// Aces the viewer may play to cancel the effect aimed at them; empty for everyone else.
 		cancelWith: v.array(cardValidator),
 		drawnCard: v.union(cardValidator, v.null()),
 		// Public: the current Seat drew a playable card and must play it. Only that Seat sees the card.
@@ -186,7 +182,6 @@ export const view = query({
 		mustCover: v.boolean(),
 		openingEffects: v.boolean(),
 		seats: v.array(v.object({ seatId: v.id('seats'), cardCount: v.number() })),
-		// The latest public moves, newest first, identical for every Seat.
 		recentMoves: v.array(recentMoveValidator),
 		// Every Seat's final hand and points once the Round ends; hands stay private until then.
 		result: v.union(roundResultValidator, v.null()),
@@ -251,7 +246,6 @@ export const view = query({
 const turnArgs = { roundId: v.id('rounds'), expectedVersion: v.number() };
 type Turn = ObjectType<typeof turnArgs>;
 
-// Load the Round for the caller's turn, rejecting outsiders, stale versions, and other Seats.
 async function currentTurn(ctx: MutationCtx, { roundId, expectedVersion }: Turn) {
 	const { round, seat } = await seatedRound(ctx, roundId);
 	if (round.result) throw new ConvexError('The Round is over');
@@ -261,7 +255,6 @@ async function currentTurn(ctx: MutationCtx, { roundId, expectedVersion }: Turn)
 	return round;
 }
 
-// Load the caller's hand for the turn.
 async function currentHand(ctx: MutationCtx, round: Round) {
 	const hand = await ctx.db
 		.query('roundHands')
@@ -350,7 +343,6 @@ async function scoreRound(
 	return { ending, multiplier, hands };
 }
 
-// The hands of Seats that stayed within the Score cutoff.
 const remainingHands = (result: RoundResult) =>
 	result.hands.filter((hand) => hand.outcome !== 'crossed');
 
@@ -437,7 +429,6 @@ export const vote = mutation({
 	}
 });
 
-// Load the turn for Play or Draw, rejecting pending states these moves cannot resolve.
 async function ordinaryTurn(ctx: MutationCtx, turn: Turn) {
 	const round = await currentTurn(ctx, turn);
 	const blocked = blockedReason(round);
@@ -445,7 +436,6 @@ async function ordinaryTurn(ctx: MutationCtx, turn: Turn) {
 	return { round, hand: await currentHand(ctx, round) };
 }
 
-// The starter of an opening Jack sets the active suit, then play passes on.
 export const chooseSuit = mutation({
 	args: { ...turnArgs, suit: suitValidator },
 	returns: v.null(),
@@ -579,8 +569,6 @@ export const accept = mutation({
 	}
 });
 
-// Under the cancellation rule, the target of a pending effect plays an Ace from hand instead of
-// accepting. The Ace goes on top, the whole effect is dropped, and play passes onward.
 export const cancel = mutation({
 	args: { ...turnArgs, card: cardValidator },
 	returns: v.null(),

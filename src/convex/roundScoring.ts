@@ -22,11 +22,8 @@ export const finishValidator = v.object({
 	jacks: v.number()
 });
 
-// Points deducted per Jack ending the Batch that empties a hand.
 export const finishBonusPerJack = 20;
 
-// A completed Round's final hands, Penalty points, and accumulated Game scores, shown to
-// every Seat once the Round ends.
 export const roundResultValidator = v.object({
 	ending: roundEndingValidator,
 	// Applied to held-card points once the played pile has been recycled.
@@ -47,15 +44,12 @@ export const roundResultValidator = v.object({
 });
 export type RoundResult = Infer<typeof roundResultValidator>;
 
-// Apply the Score cutoff to an accumulated score: an exact hit resets it to zero, and crossing it
-// triggers a loss.
 export function applyCutoff(score: number, rules: Pick<RulesConfiguration, 'scoreCutoff'>) {
 	if (score === rules.scoreCutoff) return { score: 0, outcome: 'reset' as const };
 	if (score > rules.scoreCutoff) return { score, outcome: 'crossed' as const };
 	return { score };
 }
 
-// Remaining-card values. The King of Spades is an ordinary King unless its effect is enabled.
 export function cardPoints(card: Card, rules: Pick<RulesConfiguration, 'kingOfSpades'>) {
 	if (card.suit === 'spades' && card.rank === 'Q') return 50;
 	if (card.suit === 'spades' && card.rank === 'K' && rules.kingOfSpades) return 80;

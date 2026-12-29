@@ -29,7 +29,6 @@ function highest<Seat extends Record<Key, number>, Key extends string>(
 	return seats.filter((seat) => seat[key] === best);
 }
 
-// Initialize the complete deal and pending opening effect from server-selected inputs.
 export function initializeRound({
 	deck,
 	seats,

@@ -43,7 +43,6 @@
 		animation: appear 0s var(--reveal) both;
 	}
 
-	/* Motion only where the player allows it; otherwise the screen is still. */
 	@media (prefers-reduced-motion: no-preference) {
 		.logo,
 		.wordmark,
@@ -56,7 +55,6 @@
 		.status {
 			animation-delay: calc(var(--reveal) + 240ms);
 		}
-		/* The front card fans out from the back one, like a hand being looked over. */
 		.front {
 			transform-box: fill-box;
 			transform-origin: 30% 100%;

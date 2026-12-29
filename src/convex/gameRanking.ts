@@ -2,7 +2,6 @@ import type { Id } from './_generated/dataModel';
 
 type RankedSeat = { _id: Id<'seats'>; score: number; eliminatedInRound?: number };
 
-// The Round a Seat left play in; Seats still in play when the Game ends left it last.
 const eliminationRound = (seat: RankedSeat) => seat.eliminatedInRound ?? Infinity;
 
 const outranks = (seat: RankedSeat, other: RankedSeat) =>

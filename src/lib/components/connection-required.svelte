@@ -6,7 +6,6 @@
 	import * as m from '#lib/paraglide/messages.js';
 </script>
 
-<!-- Shown in place of an app page that needs data this browser hasn't saved. -->
 <section class="flex flex-col items-start gap-3" aria-labelledby="connection-required-heading">
 	<Button class="min-h-11" variant="outline" href={page.url.pathname}
 		><HugeiconsIcon icon={ArrowLeft01Icon} size={18} aria-hidden="true" />{m.games_back()}</Button
