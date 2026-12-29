@@ -1516,6 +1516,17 @@ test.describe('[DEBUG-sw113] takeover repeats', () => {
 			const other = await context.newPage();
 			const debugLogs: string[] = [];
 			const t0 = Date.now();
+			const cdp = await context.newCDPSession(other);
+			await cdp.send('ServiceWorker.enable');
+			const swVersions = new Map<string, { status: string; runningStatus: string }>();
+			cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+				for (const v of versions) {
+					swVersions.set(v.versionId, { status: v.status, runningStatus: v.runningStatus });
+					debugLogs.push(
+						`[+${Date.now() - t0}ms][cdp] sw v=${v.versionId} status=${v.status} running=${v.runningStatus} clients=${v.controlledClients?.length ?? 0}`
+					);
+				}
+			});
 			for (const [label, tab] of [
 				['page', page],
 				['other', other]
@@ -1565,6 +1576,44 @@ test.describe('[DEBUG-sw113] takeover repeats', () => {
 					.getByRole('alert')
 					.textContent({ timeout: 1_000 })
 					.catch(() => null);
+				// Post-failure probe: check whether closing `page` or stopping the active worker unblocks takeover.
+				await page.close();
+				await other.waitForTimeout(1_000);
+				const afterClose = await other
+					.evaluate(async () => {
+						const reg = await navigator.serviceWorker.getRegistration();
+						return {
+							active: reg?.active?.state,
+							waiting: reg?.waiting?.state,
+							controller: navigator.serviceWorker.controller?.state
+						};
+					})
+					.catch((e) => `reloaded-or-closed: ${String(e)}`);
+				debugLogs.push(
+					`[+${Date.now() - t0}ms][probe] after page.close(): ${JSON.stringify(afterClose)}`
+				);
+				const activeVersionId = [...swVersions.entries()].find(
+					([, v]) => v.status === 'activated'
+				)?.[0];
+				if (activeVersionId) {
+					await cdp
+						.send('ServiceWorker.stopWorker', { versionId: activeVersionId })
+						.catch(() => {});
+					await other.waitForTimeout(1_000);
+					const afterStop = await other
+						.evaluate(async () => {
+							const reg = await navigator.serviceWorker.getRegistration();
+							return {
+								active: reg?.active?.state,
+								waiting: reg?.waiting?.state,
+								controller: navigator.serviceWorker.controller?.state
+							};
+						})
+						.catch((e) => `reloaded-or-closed: ${String(e)}`);
+					debugLogs.push(
+						`[+${Date.now() - t0}ms][probe] after stopWorker(${activeVersionId}): ${JSON.stringify(afterStop)}`
+					);
+				}
 				console.log(`[DEBUG-sw113] repeat ${repeat} FAILED logs:\n` + debugLogs.join('\n'));
 				if (alert) {
 					throw new Error(`Update did not apply (other tab alert: ${alert.trim()})`, {
