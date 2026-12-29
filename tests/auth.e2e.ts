@@ -1474,80 +1474,44 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 	await expect(page.getByRole('link', { name: /Update table/ })).toBeVisible();
 });
 
-test.describe('[DEBUG-sw113] minimal takeover cuts', () => {
+test.describe('[DEBUG-sw113] test without addRoutes', () => {
 	test.describe.configure({ retries: 0 });
 	for (let repeat = 1; repeat <= 20; repeat++) {
-		test(`[DEBUG-sw113] cut5-switch-accounts ${repeat}`, async ({
+		test(`[DEBUG-sw113] no-addRoutes ${repeat}: an update waits while any tab has a live Round or an unresolved move`, async ({
 			page,
 			context,
 			backend,
 			deployment
 		}) => {
 			test.skip(test.info().project.name !== 'chromium', 'Chromium-only temporary repro');
+			test.slow();
 			await page.goto(deployment.url('/'));
 			await signInAs(page, backend, 'host@example.com');
-			await switchAccount(page, backend, deployment.url('/'), 'guest@example.com');
-			await switchAccount(page, backend, deployment.url('/'), 'host@example.com');
-			await switchAccount(page, backend, deployment.url('/'), 'guest@example.com');
-			deployment.release();
-			const other = await context.newPage();
-			const debugLogs: string[] = [];
-			const t0 = Date.now();
-			const cdp = await context.newCDPSession(other);
-			await cdp.send('ServiceWorker.enable');
-			cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
-				for (const v of versions) {
-					debugLogs.push(
-						`[+${Date.now() - t0}ms][cdp] sw v=${v.versionId} status=${v.status} running=${v.runningStatus} clients=${v.controlledClients?.length ?? 0}`
-					);
-				}
-			});
-			for (const [label, tab] of [
-				['page', page],
-				['other', other]
-			] as const) {
-				tab.on('console', (msg) => {
-					const text = msg.text();
-					if (text.includes('[DEBUG-sw113]') || text.includes('Update did not take over')) {
-						debugLogs.push(`[+${Date.now() - t0}ms][${label}] ${text}`);
-					}
-				});
-			}
-			await other.goto(deployment.url('/'));
-			const reload = other.getByRole('button', { name: 'Reload to update', exact: true });
-			await expect(reload).toBeVisible();
-			await reload.click();
-			try {
-				await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 12_000 });
-			} catch (error) {
-				console.log(
-					`[DEBUG-sw113] cut5-switch-accounts ${repeat} FAILED logs:\n` + debugLogs.join('\n')
-				);
-				throw error;
-			}
-			await expect(nextBuildHtml(page)).toHaveCount(1);
-		});
-	}
+			await page.getByRole('button', { name: 'New game', exact: true }).click();
+			await page.getByLabel('Game name').fill('Update table');
+			await page.getByRole('button', { name: 'Create private game' }).click();
+			const invitation = await invitationLink(page);
+			const gameURL = page.url();
+			await switchAccount(page, backend, invitation, 'guest@example.com');
+			await page.getByRole('button', { name: 'Request a seat', exact: true }).click();
+			await switchAccount(page, backend, gameURL, 'host@example.com');
+			await page.getByRole('button', { name: 'Approve', exact: true }).click();
+			await reviewRules(page);
+			await switchAccount(page, backend, invitation, 'guest@example.com');
+			await reviewRules(page);
+			await switchAccount(page, backend, gameURL, 'host@example.com');
+			const deck = dealDeck(
+				[cards('Ks Kd Qs 9c'), cards('Qc Ac 7d 8s Qd')],
+				card('9h'),
+				cards('10h')
+			);
+			backend.scriptNextRound([...shuffleValues(orderedDeck, deck), choice(0, 2)]);
+			await page.getByRole('button', { name: 'Review and start', exact: true }).click();
+			await page.getByRole('button', { name: 'Start first round', exact: true }).click();
+			await expect(page.getByRole('button', { name: 'Please wait…', exact: true })).toHaveCount(0);
+			await switchAccount(page, backend, gameURL, 'guest@example.com');
+			await expect(page.getByRole('status').filter({ hasText: 'Your turn.' })).toBeVisible();
 
-	for (let repeat = 1; repeat <= 20; repeat++) {
-		test(`[DEBUG-sw113] cut6-blocked-clicks ${repeat}`, async ({
-			page,
-			context,
-			backend,
-			deployment
-		}) => {
-			test.skip(test.info().project.name !== 'chromium', 'Chromium-only temporary repro');
-			await page.goto(deployment.url('/'));
-			await signInAs(page, backend, 'host@example.com');
-			await page.evaluate(async () => {
-				await navigator.serviceWorker.ready;
-				if (navigator.serviceWorker.controller) return;
-				await new Promise<void>((resolve) =>
-					navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), {
-						once: true
-					})
-				);
-			});
 			deployment.release();
 			const other = await context.newPage();
 			const debugLogs: string[] = [];
@@ -1575,42 +1539,38 @@ test.describe('[DEBUG-sw113] minimal takeover cuts', () => {
 			await other.goto(deployment.url('/'));
 			const reload = other.getByRole('button', { name: 'Reload to update', exact: true });
 			await expect(reload).toBeVisible();
-			await page.evaluate(
-				() =>
-					new Promise<void>((taken) => {
-						const released = new Promise<void>((release) =>
-							Object.assign(window, { releaseCutLock: release })
-						);
-						void navigator.locks.request('yard-bridge:play:live-round', { mode: 'shared' }, () => {
-							void navigator.locks.request('yard-bridge:play', { mode: 'shared' }, () => {
-								taken();
-								return released;
-							});
-							return released;
-						});
-					})
+
+			const resumeDraw = backend.pauseNextMutation('rounds:draw');
+			await page.getByRole('button', { name: 'Draw', exact: true }).click();
+			await reload.click();
+			await expect(other.getByRole('alert')).toHaveText(
+				'A move is still waiting for confirmation. Try again once it goes through.'
 			);
-			for (let i = 0; i < 3; i++) {
-				await reload.click();
-				await expect(
-					other
-						.getByRole('alert')
-						.filter({ hasText: 'A round is in play in an open Yard Bridge tab.' })
-				).toBeVisible();
-			}
-			await page.evaluate(() =>
-				(window as Window & { releaseCutLock?: () => void }).releaseCutLock?.()
+			resumeDraw();
+			await expect(
+				page.getByRole('status').filter({ hasText: 'Play the 10 of hearts you drew.' })
+			).toBeVisible();
+			const resumePlay = backend.pauseNextMutation('rounds:play');
+			await page.getByRole('button', { name: 'Select 10 of hearts', exact: true }).click();
+			await page.getByRole('button', { name: 'Play', exact: true }).click();
+			await page.getByRole('link', { name: 'Your games', exact: true }).click();
+			await expect(page.getByRole('heading', { name: 'Update table' })).toHaveCount(0);
+			await reload.click();
+			await expect(other.getByRole('alert')).toHaveText(
+				'A move is still waiting for confirmation. Try again once it goes through.'
 			);
+			resumePlay();
+			await expect(
+				page.getByRole('button', { name: 'Reload to update', exact: true })
+			).toBeVisible();
 			await expect
 				.poll(() => other.evaluate(async () => (await navigator.locks.query()).held?.length ?? 0))
 				.toBe(0);
 			await reload.click();
 			try {
-				await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 12_000 });
+				await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 15_000 });
 			} catch (error) {
-				console.log(
-					`[DEBUG-sw113] cut6-blocked-clicks ${repeat} FAILED logs:\n` + debugLogs.join('\n')
-				);
+				console.log(`[DEBUG-sw113] no-addRoutes ${repeat} FAILED logs:\n` + debugLogs.join('\n'));
 				throw error;
 			}
 			await expect(nextBuildHtml(page)).toHaveCount(1);
