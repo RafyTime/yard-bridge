@@ -40,6 +40,14 @@ describe('layoutHand', () => {
 		// Rank groups of 4, 1, 4 and 4: the only boundary near the middle puts 9 cards up front.
 		const layout = layoutHand(hand('6c 6d 6h 6s 7c 8c 8d 8h 8s 9c 9d 9h 9s'), 288);
 		expect(layout.rows).toBe(2);
+		const back = layout.cards.filter(({ y }) => y === 0);
+		const front = layout.cards.filter(({ y }) => y > 0);
+		expect(back.map(({ card }) => short(card))).toEqual(['6c', '6d', '6h', '6s', '7c', '8c', '8d']);
+		expect(front.map(({ card }) => short(card))).toEqual(['8h', '8s', '9c', '9d', '9h', '9s']);
+		for (const row of [back, front]) {
+			for (let i = 1; i < row.length; i++)
+				expect(row[i].x - row[i - 1].x).toBeGreaterThanOrEqual(28);
+		}
 	});
 
 	it('adds a row rather than shrinking strips below 28px', () => {

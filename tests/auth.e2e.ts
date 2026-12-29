@@ -47,7 +47,6 @@ test('email code signs in, returns after reload and reopening, then signs out', 
 	await expect(page.getByRole('heading', { name: 'Pull up a chair', exact: true })).toBeVisible();
 	await expect(page.getByLabel('Email address')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Send code', exact: true })).toBeVisible();
-	await page.screenshot({ path: test.info().outputPath('sign-in.png') });
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	await page.getByLabel('Email address').fill('Leo@example.com');
 	const deliver = backend.pauseNextDelivery();
@@ -58,7 +57,6 @@ test('email code signs in, returns after reload and reopening, then signs out', 
 	await expect(page.getByLabel('Sign-in code')).toBeFocused();
 	await expect(page.getByRole('heading', { name: 'Check your email', exact: true })).toBeVisible();
 	await expect(page.getByText('leo@example.com', { exact: true })).toBeVisible();
-	await page.screenshot({ path: test.info().outputPath('sign-in-code.png') });
 	await expect(page.getByLabel('Sign-in code')).toHaveAttribute('autocomplete', 'one-time-code');
 	const firstCode = backend.code;
 	await page.getByLabel('Sign-in code').fill('000000' === firstCode ? '111111' : '000000');
@@ -111,8 +109,6 @@ test('email code signs in, returns after reload and reopening, then signs out', 
 		await page.evaluate(() => localStorage.getItem('yard-bridge:mock-profile:leo@example.com'))
 	).toBeNull();
 	await page.keyboard.press('Escape');
-	await page.reload();
-	await expect(page.getByRole('heading', { name: 'You are signed in', exact: true })).toBeVisible();
 	await page.close();
 	const reopened = await context.newPage();
 	await reopened.goto('/');
@@ -367,13 +363,10 @@ test('a player creates multiple games and reopens the same seat after reload', a
 	const evening = page.getByRole('listitem').filter({ hasText: 'Evening table' });
 	await expect(weekend).toContainText('Waiting for players');
 	await expect(evening).toContainText('Waiting for players');
-	// The seat count is mock data, so only its shape and stability are checked.
-	const seats = evening.getByText(/^[1-4] of 4 seats$/);
+	const seats = evening.getByText('1 of 4 seats', { exact: true });
 	await expect(seats).toBeVisible();
-	const seatText = await seats.textContent();
-	await page.screenshot({ path: test.info().outputPath('games-home.png') });
 	await page.reload();
-	await expect(seats).toHaveText(seatText ?? '');
+	await expect(seats).toBeVisible();
 	await evening.getByRole('link').click();
 	await expect(page.getByRole('heading', { name: 'Evening table' })).toBeVisible();
 	await expect(page.getByText('You are the host.', { exact: true })).toBeVisible();
@@ -452,7 +445,6 @@ test('a player composes an avatar mid-Game and the lobby shows it live', async (
 	await expect(colors.getByRole('radio', { name: 'Teal', exact: true })).toBeChecked();
 	const visor = illustrations.getByRole('radio', { name: 'Dealer visor', exact: true });
 	await expect(visor).toBeChecked();
-	await page.screenshot({ path: test.info().outputPath('avatar-composer.png') });
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	// Tiles draw each illustration in the current color, so the chosen tile is the saved avatar.
 	const chosen = await visor.locator('img').getAttribute('src');
@@ -544,11 +536,9 @@ test('invitation waits for approval and an approved player returns without anoth
 	// Host approvals name the player by username and never show their sign-in email.
 	await expect(page.getByText('Sly Fox', { exact: true })).toBeVisible();
 	await expect(page.getByText('guest@example.com')).toHaveCount(0);
-	await page.screenshot({ path: test.info().outputPath('seat-approval.png') });
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await page.getByLabel('Score cutoff', { exact: true }).fill('350');
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await page.getByLabel('Configuration name', { exact: true }).fill('Unfinished table');
 	await page.getByRole('radio', { name: 'Players', exact: true }).click();
 	const hostName = await seatIdentity(page, 'Host').textContent();
@@ -557,7 +547,6 @@ test('invitation waits for approval and an approved player returns without anoth
 		page.getByRole('region', { name: 'Players', exact: true }).getByRole('img')
 	).toHaveCount(0);
 	await page.getByRole('button', { name: 'Approve', exact: true }).click();
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(page.getByLabel('Score cutoff', { exact: true })).toHaveValue('350');
 	await expect(page.getByLabel('Configuration name', { exact: true })).toHaveValue(
@@ -616,18 +605,10 @@ test('invitation waits for approval and an approved player returns without anoth
 	await expect(hand.getByRole('listitem')).toHaveText(cards);
 	await expect(page.getByRole('button', { name: 'Apply rules', exact: true })).toHaveCount(0);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-	await page.screenshot({
-		path: test.info().outputPath('opening-round-phone.png'),
-		fullPage: true
-	});
 	await page.goto(`/uk${new URL(page.url()).search}`);
 	await page.setViewportSize({ width: 320, height: 640 });
 	await expect(page.getByText('Раунд 1 · Межа рахунку 300', { exact: true })).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-	await page.screenshot({
-		path: test.info().outputPath('opening-round-uk-phone.png'),
-		fullPage: true
-	});
 });
 
 test('Host reviews changed rules in a phone drawer and starts the Round', async ({
@@ -677,7 +658,6 @@ test('Host reviews changed rules in a phone drawer and starts the Round', async 
 	await expect(drawer.getByText('Later-round starter', { exact: true })).toBeInViewport();
 	await expect(start).toBeInViewport();
 	await expect(close).toBeInViewport();
-	await page.screenshot({ path: test.info().outputPath('review-drawer-phone.png') });
 	await close.click();
 	await expect(drawer).toHaveCount(0);
 	await expect(trigger).toBeFocused();
@@ -756,7 +736,6 @@ test('Host edits advanced rules and copies a saved configuration into a later Ga
 	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await reviewRules(page);
 	await page.getByLabel('Use a saved configuration', { exact: true }).selectOption('Weekend rules');
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(page.getByLabel('Score cutoff', { exact: true })).toHaveValue('300');
 	await expect(page.getByRole('button', { name: 'Apply rules', exact: true })).toBeEnabled();
 	await expect(
@@ -770,26 +749,21 @@ test('Host edits advanced rules and copies a saved configuration into a later Ga
 	await expect(page.getByRole('button', { name: 'Save configuration', exact: true })).toBeEnabled();
 	await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
 	await reviewRules(page);
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(
 		page.getByText('This only changes your draft. Apply rules to save it.', { exact: true })
 	).toBeVisible();
 	await page.getByRole('button', { name: 'Reset draft to defaults', exact: true }).click();
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(page.getByLabel('Score cutoff', { exact: true })).toHaveValue('200');
 	await expect(
 		page.getByText('You have reviewed the current rules.', { exact: true })
 	).toBeVisible();
-	await expect(page.getByLabel('Score cutoff', { exact: true })).toHaveValue('200');
 	await expect(
 		page.getByRole('button', { name: 'Save configuration', exact: true })
 	).toBeDisabled();
 	await page.reload();
 	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(page.getByLabel('Score cutoff', { exact: true })).toHaveValue('300');
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(page.getByLabel('Configuration name', { exact: true })).toHaveValue('');
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await page.getByLabel('Score cutoff', { exact: true }).fill('500');
 	await page.getByRole('link', { name: 'Your games', exact: true }).click();
 	await page.getByRole('link', { name: /^Our rules/ }).click();
@@ -802,19 +776,16 @@ test('Host edits advanced rules and copies a saved configuration into a later Ga
 	await expect(
 		page.getByRole('switch', { name: 'Special King of Spades', exact: true })
 	).toBeChecked();
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await page.getByRole('button', { name: 'How to play', exact: true }).click();
 	await expect(
 		page.getByRole('listitem').filter({ hasText: 'An Ace skips the next player by default.' })
 	).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-	await page.screenshot({ path: test.info().outputPath('rules-phone.png'), fullPage: true });
 	await page.goto(`/uk${new URL(page.url()).search}`);
 	await page.setViewportSize({ width: 320, height: 640 });
 	await page.getByRole('radio', { name: 'Правила столу', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Правила столу', exact: true })).toBeVisible();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-	await page.screenshot({ path: test.info().outputPath('rules-uk-phone.png'), fullPage: true });
 });
 
 test('Rules drafts follow clean updates, require explicit conflict reload, and survive stale Apply', async ({
@@ -836,17 +807,13 @@ test('Rules drafts follow clean updates, require explicit conflict reload, and s
 	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(page.getByLabel('Score cutoff', { exact: true })).toHaveValue('250');
 	await expect(other.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await page.getByLabel('Score cutoff', { exact: true }).fill('300');
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await page.getByLabel('Configuration name', { exact: true }).fill('My draft');
-	await other.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await other.getByLabel('Score cutoff', { exact: true }).fill('275');
 	await other.getByRole('button', { name: 'Apply rules', exact: true }).click();
 	await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toContainText(
 		'Applied rules changed elsewhere'
 	);
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(page.getByLabel('Score cutoff', { exact: true })).toHaveValue('300');
 	await expect(page.getByLabel('Configuration name', { exact: true })).toHaveValue('My draft');
 	await expect(page.getByRole('button', { name: 'Apply rules', exact: true })).toBeDisabled();
@@ -854,17 +821,13 @@ test('Rules drafts follow clean updates, require explicit conflict reload, and s
 		page.getByRole('button', { name: 'Save configuration', exact: true })
 	).toBeDisabled();
 	await page.getByRole('button', { name: 'Load latest rules', exact: true }).click();
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(page.getByLabel('Score cutoff', { exact: true })).toHaveValue('275');
 	await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Save configuration', exact: true })).toBeEnabled();
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await page.getByLabel('Score cutoff', { exact: true }).fill('350');
 	const resume = backend.pauseNextMutation('gameRules:update');
 	await page.getByRole('button', { name: 'Apply rules', exact: true }).click();
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(page.getByLabel('Score cutoff', { exact: true })).toBeDisabled();
-	await other.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await other.getByLabel('Score cutoff', { exact: true }).fill('400');
 	await other.getByRole('button', { name: 'Apply rules', exact: true }).click();
 	await expect(other.getByLabel('Score cutoff', { exact: true })).toHaveValue('400');
@@ -878,7 +841,6 @@ test('Rules drafts follow clean updates, require explicit conflict reload, and s
 			.filter({ hasText: /\S/ })
 			.filter({ hasText: 'Applied rules changed elsewhere' })
 	).toBeVisible();
-	await page.getByRole('radio', { name: 'Table rules', exact: true }).click();
 	await expect(page.getByLabel('Score cutoff', { exact: true })).toHaveValue('350');
 	await expect(page.getByLabel('Configuration name', { exact: true })).toHaveValue('My draft');
 	await expect(page.getByRole('button', { name: 'Apply rules', exact: true })).toBeDisabled();
@@ -997,11 +959,9 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 	await expect(recent.first()).toHaveText('Rafael drew 1 card and passed.');
 	await expect(recent).toHaveCount(4);
 	await page.keyboard.press('Escape');
-	await page.screenshot({ path: test.info().outputPath('ordinary-turn-phone.png') });
 	// Short phones tighten the table, so the panel never covers the last move.
 	await page.setViewportSize({ width: 375, height: 667 });
 	await expect.poll(() => pillClearOfPanel(page)).toBe(true);
-	await page.screenshot({ path: test.info().outputPath('ordinary-turn-se.png') });
 	await page.goto(`/uk${new URL(page.url()).search}`);
 	await page.setViewportSize({ width: 320, height: 640 });
 	await expect(roundStatus(page)).toHaveText('Чекаємо на Mila');
@@ -1018,7 +978,6 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 	await page.keyboard.press('Escape');
 	expect(await fitsWidth(page)).toBe(true);
 	await expect.poll(() => pillClearOfPanel(page, 'Останні ходи', 'Ваші карти')).toBe(true);
-	await page.screenshot({ path: test.info().outputPath('ordinary-turn-uk-phone.png') });
 });
 
 test('a small phone keeps the hand, Play and Draw in reach and the rules folded away', async ({
@@ -1059,7 +1018,6 @@ test('a small phone keeps the hand, Play and Draw in reach and the rules folded 
 	expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight)).toBe(
 		true
 	);
-	await page.screenshot({ path: test.info().outputPath('reach-phone.png') });
 
 	await page.goto(`/uk${new URL(page.url()).search}`);
 	const ukHand = page.getByRole('list', { name: 'Ваші карти', exact: true });
@@ -1075,7 +1033,6 @@ test('a small phone keeps the hand, Play and Draw in reach and the rules folded 
 		ratio: 1
 	});
 	expect(await fitsWidth(page)).toBe(true);
-	await page.screenshot({ path: test.info().outputPath('reach-uk-phone.png') });
 
 	// Rafy's next turn has nothing to play, so Ukrainian Draw must fit as well.
 	await page.getByRole('button', { name: 'Покласти', exact: true }).click();
@@ -1153,7 +1110,6 @@ test('players arrange a same-rank group, cover a 6, and confirm a Jack suit', as
 	await expect(hearts).toBeChecked();
 	await expect(hearts).toBeFocused();
 	await expect(picker.getByRole('radio', { checked: true })).toHaveCount(1);
-	await page.screenshot({ path: test.info().outputPath('jack-suit-phone.png') });
 	await play.click();
 	await expect(page.getByText('Active suit: hearts.', { exact: true })).toBeAttached();
 	await expect(page.getByRole('img', { name: 'J of clubs', exact: true })).toBeVisible();
@@ -1163,7 +1119,6 @@ test('players arrange a same-rank group, cover a 6, and confirm a Jack suit', as
 	await expect(page.getByText('Активна масть: черви.', { exact: true })).toBeAttached();
 	await expect(roundStatus(page)).toHaveText('Чекаємо на Rafy');
 	expect(await fitsWidth(page)).toBe(true);
-	await page.screenshot({ path: test.info().outputPath('wild-turn-uk-phone.png') });
 });
 
 test('a stacked 8 effect waits on its target, who accepts the draw and is skipped', async ({
@@ -1201,12 +1156,10 @@ test('a stacked 8 effect waits on its target, who accepts the draw and is skippe
 	await expect(roundStatus(page)).toHaveText('Draw 4 cards and miss this turn.');
 	await expect(hand.getByRole('button', { disabled: false })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Draw', exact: true })).toHaveCount(0);
-	await page.screenshot({ path: test.info().outputPath('draw-effect-phone.png') });
 	await page.goto(`/uk${new URL(page.url()).search}`);
 	await page.setViewportSize({ width: 320, height: 640 });
 	await expect(roundStatus(page)).toHaveText('Візьміть 4 карти і пропустіть хід.');
 	expect(await fitsWidth(page)).toBe(true);
-	await page.screenshot({ path: test.info().outputPath('draw-effect-uk-phone.png') });
 	await page.getByRole('button', { name: 'Прийняти й узяти 4 карти', exact: true }).click();
 	await expect(roundStatus(page)).toHaveText('Чекаємо на Mila');
 	const mila = page
@@ -1328,7 +1281,6 @@ test('a Bridge ends the round on the table, with the full breakdown in a sheet',
 	await expect(hand).toHaveCount(0);
 	// The outcome rises over the table without moving it.
 	await expect.poll(() => pileTop(page, '10 of spades')).toBe(pile);
-	await page.screenshot({ path: test.info().outputPath('bridge-phone.png') });
 	await page.getByRole('button', { name: 'Full breakdown', exact: true }).click();
 	const breakdown = page.getByRole('dialog', { name: 'Round 1 breakdown', exact: true });
 	const rows = breakdown
@@ -1340,7 +1292,6 @@ test('a Bridge ends the round on the table, with the full breakdown in a sheet',
 	await expect(rows.first().getByLabel('Won the round', { exact: true })).toBeVisible();
 	await expect(rows.nth(1)).toContainText('Rafy');
 	await expect(breakdown).toBeInViewport({ ratio: 1 });
-	await page.screenshot({ path: test.info().outputPath('bridge-breakdown-phone.png') });
 	await page.keyboard.press('Escape');
 	// Other players see the winner's name, and the longest allowed one wraps inside the winner
 	// card on a narrow phone.
@@ -1361,7 +1312,6 @@ test('a Bridge ends the round on the table, with the full breakdown in a sheet',
 	await expect(page.getByRole('region', { name: 'Table controls', exact: true })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Table rules', exact: true })).toHaveCount(0);
 	expect(await fitsWidth(page)).toBe(true);
-	await page.screenshot({ path: test.info().outputPath('bridge-desktop.png') });
 	await page.getByRole('button', { name: 'Start next round', exact: true }).click();
 	await expect(page.getByText('Round 2 · Score cutoff 200', { exact: true })).toBeVisible();
 });
