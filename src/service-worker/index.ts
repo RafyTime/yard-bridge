@@ -56,6 +56,12 @@ worker.addEventListener('install', (event) => {
 
 let inFlightFetches = 0;
 
+void worker.clients.matchAll({ includeUncontrolled: true }).then((clients) => {
+	for (const client of clients) {
+		client.postMessage(`[DEBUG-sw113] sw:${version} eval`);
+	}
+});
+
 worker.addEventListener('message', (event) => {
 	const source = event.source;
 	if (event.data === 'yard-bridge:debug-ping') {
@@ -100,6 +106,13 @@ worker.addEventListener('activate', (event) => {
 worker.addEventListener('fetch', (event) => {
 	const { request } = event;
 	const url = new URL(request.url);
+	void worker.clients.matchAll({ includeUncontrolled: true }).then((clients) => {
+		for (const client of clients) {
+			client.postMessage(
+				`[DEBUG-sw113] sw:${version} fetch ${request.method} ${url.pathname}${url.search} mode=${request.mode} dest=${request.destination}`
+			);
+		}
+	});
 
 	// Only serve known build output. Backend traffic and unknown routes use the network.
 	if (request.method !== 'GET' || url.origin !== worker.location.origin) return;
