@@ -34,7 +34,8 @@ for (const locale of ['en', 'uk'] as const)
 						(await page.locator('[data-probe]').getAttribute('data-probe')) ?? ''
 					);
 					const seen = await page.evaluate(() => {
-						const button = document.querySelector('[data-winner-card] button')!;
+						const button = document.querySelector('[data-winner-card] button');
+						if (!button) return 'no card';
 						const hit = () => {
 							const { left, right, top, bottom } = button.getBoundingClientRect();
 							const x = (left + right) / 2;

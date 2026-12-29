@@ -12,26 +12,26 @@
 	import { panels } from '#lib/components/round/vote-panel-prototype.svelte';
 	import { cn } from '#lib/utils.js';
 	import { getLocale, locales, localizeHref } from '#lib/paraglide/runtime.js';
-	import { choices, mockVote, readSettings, type Settings } from './mock-vote';
+	import { choices, mockVote, readSettings, type Phase, type Settings } from './mock-vote';
 
 	// CI builds against an invalid backend to measure the panels; real builds show nothing.
 	const enabled = dev || PUBLIC_CONVEX_URL.endsWith('.invalid');
 	let settings = $state<Settings>();
-	let ended = $state(false);
+	let phase = $state<Phase>('result');
 	let menu = $state(false);
 	let probe = $state<{ panel: number; covered: number; scrolls: boolean }>();
-	const mock = $derived(settings && mockVote(settings, ended));
+	const mock = $derived(settings && mockVote(settings, phase));
 
 	/** The panel's height, and the share of the winner card it hides. */
 	function measure() {
 		const card = document.querySelector('[data-winner-card]')?.getBoundingClientRect();
-		const section = document.querySelector('section[aria-label].absolute');
+		const section = document.querySelector('[data-result-sheet], section[aria-label].absolute');
 		const panel = section?.getBoundingClientRect();
-		if (!card || !section || !panel) return;
-		const hidden = Math.min(card.height, Math.max(0, card.bottom - panel.top));
+		if (!section || !panel) return;
+		const hidden = card ? Math.min(card.height, Math.max(0, card.bottom - panel.top)) : 0;
 		probe = {
 			panel: Math.round(panel.height),
-			covered: Math.round((hidden / card.height) * 100),
+			covered: card ? Math.round((hidden / card.height) * 100) : 0,
 			scrolls: section.scrollHeight > section.clientHeight + 1
 		};
 	}
@@ -45,7 +45,8 @@
 	function set<K extends keyof Settings>(key: K, value: Settings[K]) {
 		if (!settings) return;
 		settings[key] = value;
-		ended = false;
+		clearTimeout(timer);
+		phase = 'result';
 		// The same page with other settings, so the current locale's path stays.
 		replaceState(queryOf(settings), {});
 	}
@@ -62,11 +63,32 @@
 		cycle(step);
 	}
 	function onvote(choice: boolean) {
-		if (choice) set('viewer', 'voted');
-		else ended = true;
+		if (!choice) return void (phase = 'ended');
+		set('viewer', 'voted');
+		// The others agree a moment later.
+		timer = setTimeout(() => (phase = 'agreed'), 2500);
+	}
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	/** Plays the Round's last card, to see the hand's sheet turn into the result. */
+	function replay() {
+		menu = false;
+		clearTimeout(timer);
+		phase = 'playing';
+		if (settings?.viewer === 'voted') set('viewer', 'vote');
+		phase = 'playing';
+		if (settings?.scene !== 'youwin') timer = setTimeout(() => (phase = 'result'), 1500);
+	}
+	function onnext() {
+		if (phase === 'playing') phase = 'result';
+		else replay();
 	}
 
 	const labels = {
+		scene: {
+			title: 'The Round ends with',
+			names: { vote: 'A vote', win: 'Mila’s win', youwin: 'Your win', reset: 'Exactly 200' }
+		},
+		host: { title: 'Host', names: { no: 'Mila', yes: 'You' } },
 		viewer: {
 			title: 'You',
 			names: {
@@ -111,14 +133,18 @@
 		<p class="min-w-0 flex-1 text-center leading-tight">
 			<span class="block truncate text-sm font-semibold">{settings && panels[settings.panel]}</span>
 			<span class="block truncate text-[11px] text-stone-300 tabular-nums"
-				>{#if ended}You ended the game · pick any setting to reset{:else if probe}<span
+				>{#if phase === 'ended'}You ended the game · pick any setting to reset{:else if probe}<span
 						class={probe.covered ? 'text-red-400' : 'text-emerald-400'}
-						data-probe={JSON.stringify(probe)}>winner card {probe.covered}% covered</span
+						data-probe={JSON.stringify(probe)}
+						>{settings?.panel === 'sheet'
+							? 'no winner card'
+							: `winner card ${probe.covered}% covered`}</span
 					>
 					· panel {probe.panel}px{probe.scrolls ? ', scrolls' : ''}{/if}</span
 			>
 		</p>
 		<button class="size-11 text-xl" aria-label="Next version" onclick={() => cycle(1)}>›</button>
+		<button class="h-11 w-12 text-xs font-semibold" onclick={replay}>Replay</button>
 		<button
 			class="h-11 w-12 text-xs font-semibold"
 			aria-label="Prototype settings"
@@ -132,14 +158,18 @@
 	<RoundTable
 		game={mock.game}
 		account={{ signedIn: false, viewer: null, readOnly: false }}
-		mock={{ table: mock.table, panel: settings.panel, bar, onvote }}
+		mock={{ table: mock.table, panel: settings.panel, bar, onvote, onnext }}
 	/>
 	{#if menu}
 		<div
 			class="fixed inset-x-2 top-14 z-[70] mx-auto flex max-h-[calc(100svh-4.5rem)] max-w-xl flex-col gap-3 overflow-y-auto rounded-xl bg-stone-900 p-3 text-stone-50 shadow-2xl"
 		>
-			{@render choice('viewer')}
-			{@render choice('leaving')}
+			{@render choice('scene')}
+			{#if settings.scene === 'vote'}
+				{@render choice('viewer')}
+				{@render choice('leaving')}
+			{/if}
+			{@render choice('host')}
 			{@render choice('names')}
 			<div class="flex flex-wrap gap-1.5">
 				{#each locales as locale (locale)}

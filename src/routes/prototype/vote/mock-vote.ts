@@ -5,7 +5,10 @@ import type { Card } from '../../../convex/cards';
 import type { Game, Round, SeatId } from '#lib/round/copy.js';
 
 export const choices = {
-	panel: ['today', 'breakdown', 'short', 'both', 'named'],
+	panel: ['sheet', 'today', 'breakdown', 'short', 'both', 'named'],
+	// How the Round ended: a vote, Mila's win, yours with a Finish bonus, or an exact cutoff hit.
+	scene: ['vote', 'win', 'youwin', 'reset'],
+	host: ['no', 'yes'],
 	viewer: ['vote', 'voted', 'crossed', 'watching'],
 	leaving: ['1', '2'],
 	names: ['short', 'long']
@@ -18,6 +21,8 @@ export function readSettings(search: string): Settings {
 		options.find((option) => option === params.get(key)) ?? options[0];
 	return {
 		panel: read('panel', choices.panel),
+		scene: read('scene', choices.scene),
+		host: read('host', choices.host),
 		viewer: read('viewer', choices.viewer),
 		leaving: read('leaving', choices.leaving),
 		names: read('names', choices.names)
@@ -33,17 +38,23 @@ const ids = {
 const cards = (...list: [Card['rank'], Card['suit']][]) =>
 	list.map(([rank, suit]): Card => ({ rank, suit }));
 
-export function mockVote({ viewer, leaving, names }: Settings, ended: boolean) {
+/** `playing` is the moment before the last card; `agreed` is after everyone voted to continue. */
+export type Phase = 'playing' | 'result' | 'agreed' | 'ended';
+
+export function mockVote({ scene, host, viewer, leaving, names }: Settings, phase: Phase) {
+	const voting = scene === 'vote';
+	const youWin = scene === 'youwin';
 	const long = names === 'long';
 	// Leo is the viewer, Mila wins the Round and always stays.
 	const two = leaving === '2';
 	const crossed = (id: SeatId) =>
-		id === ids.dasha
+		voting &&
+		(id === ids.dasha
 			? viewer !== 'crossed' || two
 			: id === ids.oleh
 				? two && viewer !== 'crossed'
-				: id === ids.me && viewer === 'crossed';
-	const watching = viewer === 'watching';
+				: id === ids.me && viewer === 'crossed');
+	const watching = voting && viewer === 'watching';
 	// Two voters must remain, so two leaving or a player already out needs a fourth Seat.
 	const fourth = two || watching;
 	const hand = (id: SeatId, before: number, points: number, held: Card[]) => ({
@@ -52,23 +63,29 @@ export function mockVote({ viewer, leaving, names }: Settings, ended: boolean) {
 		finishBonus: 0,
 		points,
 		score: before + points,
-		...(crossed(id) && { outcome: 'crossed' as const })
+		...(crossed(id) && { outcome: 'crossed' as const }),
+		// Dasha lands exactly on the cutoff.
+		...(scene === 'reset' && id === ids.dasha && { outcome: 'reset' as const, score: 0 })
 	});
 	const hands = [
 		...(watching
 			? []
 			: [
-					hand(
-						ids.me,
-						viewer === 'crossed' ? 185 : 105,
-						35,
-						cards(['K', 'hearts'], ['10', 'clubs'], ['A', 'spades'])
-					)
+					youWin
+						? { ...hand(ids.me, 105, -20, []), finishBonus: 20 }
+						: hand(
+								ids.me,
+								voting && viewer === 'crossed' ? 185 : 105,
+								35,
+								cards(['K', 'hearts'], ['10', 'clubs'], ['A', 'spades'])
+							)
 				]),
-		hand(ids.mila, 60, 0, []),
+		youWin
+			? hand(ids.mila, 60, 25, cards(['K', 'clubs'], ['A', 'hearts']))
+			: hand(ids.mila, 60, 0, []),
 		hand(
 			ids.dasha,
-			crossed(ids.dasha) ? 160 : 40,
+			crossed(ids.dasha) ? 160 : scene === 'reset' ? 135 : 40,
 			65,
 			cards(['Q', 'spades'], ['A', 'diamonds'], ['8', 'clubs'], ['7', 'hearts'])
 		),
@@ -78,20 +95,24 @@ export function mockVote({ viewer, leaving, names }: Settings, ended: boolean) {
 	const seat = (id: SeatId, username: string) => ({
 		id,
 		username,
-		isHost: id === ids.mila,
+		isHost: id === (host === 'yes' ? ids.me : ids.mila),
 		score: hands.find((item) => item.seatId === id)?.score ?? 214,
 		ready: true,
-		eliminatedInRound: id === ids.me && watching ? 4 : null,
+		eliminatedInRound: id === ids.me && watching ? 4 : phase === 'agreed' && crossed(id) ? 6 : null,
 		removedInRound: null,
-		rank: null
+		rank:
+			phase === 'ended'
+				? hands.filter((item) => item.score < (hands.find((h) => h.seatId === id)?.score ?? 214))
+						.length + 1
+				: null
 	});
 	const game: Game = {
 		id: 'game-prototype' as Game['id'],
 		name: 'Prototype',
-		status: 'active',
+		status: phase === 'ended' ? 'finished' : 'active',
 		rules: { ...defaultRules },
 		version: 0,
-		isHost: false,
+		isHost: host === 'yes',
 		viewerSeatId: ids.me,
 		canStart: false,
 		abandonVotes: [],
@@ -110,14 +131,18 @@ export function mockVote({ viewer, leaving, names }: Settings, ended: boolean) {
 				: [])
 		]
 	};
-	const topCard: Card = { rank: '9', suit: 'hearts' };
+	const playing = phase === 'playing';
+	const last: Card = { rank: youWin ? 'J' : '9', suit: 'hearts' };
+	const topCard: Card = playing ? { rank: '10', suit: 'hearts' } : last;
+	const finisher = youWin ? ids.me : ids.mila;
+	const held = youWin ? [last] : (hands.find((item) => item.seatId === ids.me)?.cards ?? []);
 	const table: Round = {
 		id: 'round-prototype' as Round['id'],
-		version: 30,
+		version: playing ? 29 : 30,
 		number: 6,
-		currentSeatId: ids.mila,
-		hand: [],
-		playable: [],
+		currentSeatId: finisher,
+		hand: playing ? held : [],
+		playable: playing && youWin ? held : [],
 		canDraw: false,
 		cancelWith: [],
 		mustPlayDrawn: false,
@@ -130,17 +155,25 @@ export function mockVote({ viewer, leaving, names }: Settings, ended: boolean) {
 		starterSeatId: ids.mila,
 		opening: { kind: 'none' },
 		openingEffects: false,
-		seats: hands.map((item) => ({ seatId: item.seatId, cardCount: item.cards.length })),
+		seats: hands.map((item) => ({
+			seatId: item.seatId,
+			cardCount: item.cards.length || (playing ? 1 : 0)
+		})),
 		recentMoves: [
 			{
-				version: 30,
-				seatId: ids.mila,
+				version: playing ? 29 : 30,
+				seatId: playing ? ids.dasha : finisher,
 				event: { kind: 'play', cards: [topCard], activeSuit: topCard.suit }
 			}
 		],
-		result: { ending: { kind: 'emptyHand', seatId: ids.mila }, multiplier: 1, hands },
+		result: playing
+			? null
+			: { ending: { kind: 'emptyHand', seatId: finisher }, multiplier: 1, hands },
 		// A vote to end closes the decision; the finished Game's ranking isn't part of this.
-		decision: ended ? null : { remaining, votes: viewer === 'voted' ? [ids.me] : [] }
+		decision:
+			!voting || phase !== 'result'
+				? null
+				: { remaining, votes: viewer === 'voted' ? [ids.me] : [] }
 	};
 	return { game, table };
 }

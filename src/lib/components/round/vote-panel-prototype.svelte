@@ -8,7 +8,8 @@
 		breakdown: '1 · Breakdown under the vote',
 		short: '2 · Shorter explanation',
 		both: '3 · Both, Breakdown beside points',
-		named: '4 · Both, naming who leaves'
+		named: '4 · Both, naming who leaves',
+		sheet: '5 · Result in the sheet'
 	} as const;
 	export type Panel = keyof typeof panels;
 	export type VoteMock = {
@@ -16,6 +17,7 @@
 		panel: Panel;
 		bar: Snippet;
 		onvote: (choice: boolean) => void;
+		onnext: () => void;
 	};
 </script>
 
@@ -36,7 +38,7 @@
 		game: Game;
 		result: NonNullable<Round['result']>;
 		decision: NonNullable<Round['decision']>;
-		panel: Exclude<Panel, 'today'>;
+		panel: Exclude<Panel, 'today' | 'sheet'>;
 		onvote: (choice: boolean) => void;
 		onbreakdown: () => void;
 	} = $props();
