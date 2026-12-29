@@ -55,7 +55,7 @@ worker.addEventListener('install', (event) => {
 });
 
 worker.addEventListener('message', (event) => {
-	if (event.data === skipWaitingMessage) void worker.skipWaiting();
+	if (event.data === skipWaitingMessage) event.waitUntil(worker.skipWaiting());
 });
 
 worker.addEventListener('activate', (event) => {

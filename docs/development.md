@@ -14,7 +14,9 @@ See the [README](../README.md#developing) for local setup and isolated verificat
   real client adapter.
 
 The [CI workflow](../.github/workflows/ci.yml) runs these checks on every push
-and pull request. Railway handles frontend deployment separately.
+and pull request, fanning browser projects out in parallel with one retry in CI,
+a flaky/failed summary, and 7-day trace uploads. Railway handles frontend
+deployment separately.
 
 ## Convex development
 

@@ -8,7 +8,9 @@ Railway do not sync Convex functions.
 
 The Railway service uses Railpack in EU West with Serverless and Wait for CI
 enabled. Its build command is `bun run build`, which calls the pinned `vp build`.
-The start command is empty and the domain targets port 8080.
+The start command is empty and the domain targets port 8080. If a CI failure
+causes Railway to skip a preview and a later rerun passes, redeploy the preview
+from Railway to refresh its status.
 
 ```dotenv
 PUBLIC_CONVEX_URL=https://your-development-deployment.convex.cloud
