@@ -41,7 +41,10 @@ jobs:
       - name: Typecheck frontend, backend, and worker
         run: bun run check
       - name: Install Chromium for component tests
-        run: bunx playwright install chromium --with-deps
+        timeout-minutes: 8
+        uses: ./.github/actions/install-playwright
+        with:
+          browser: chromium
       - name: Unit, component, and backend tests
         run: bun run test:unit
 
@@ -75,7 +78,10 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Install ${{ matrix.browser }} browser engine
-        run: bunx playwright install ${{ matrix.browser }} --with-deps
+        timeout-minutes: 8
+        uses: ./.github/actions/install-playwright
+        with:
+          browser: ${{ matrix.browser }}
       - name: Static build
         run: bun run build
       - name: Browser tests (${{ matrix.project }})
