@@ -138,7 +138,6 @@ test('a compact sheet keeps the last move clear on the smallest phone in Ukraini
 	await expect(page.getByRole('button', { name: 'Покласти', exact: true })).toBeInViewport({
 		ratio: 1
 	});
-	await page.screenshot({ path: test.info().outputPath('compact-20-uk.png') });
 
 	// Focus can't scroll the row down and cut the badges off.
 	const row = panelOf(page).getByRole('list');
@@ -150,9 +149,6 @@ test('a compact sheet keeps the last move clear on the smallest phone in Ukraini
 		await setTurn(backend, { hand, isTurn: true, cover: true });
 		await expect(roundStatus(page)).toContainText('Накрийте шістку картою масті');
 		expect(await pillGap(page)).toBeGreaterThanOrEqual(0);
-		await page.screenshot({
-			path: test.info().outputPath(`compact-cover-${hand === twenty}-uk.png`)
-		});
 	}
 
 	// On another turn too, the table keeps its room whatever the sheet's height.
@@ -193,7 +189,6 @@ test('a compact sheet keeps the last move clear on the smallest phone in Ukraini
 		});
 		expect(await restingHeight(page)).toBe(height);
 		expect(await pillGap(page)).toBeGreaterThanOrEqual(0);
-		await page.screenshot({ path: test.info().outputPath(`compact-aces-${count}-uk.png`) });
 	}
 });
 
@@ -214,7 +209,6 @@ test('turns, drags, flicks, taps and the arrow move the hand sheet between its h
 	await expect(handle).toHaveAttribute('aria-expanded', 'true');
 	const expanded = await restingHeight(page);
 	expect(expanded).toBeGreaterThan(compact);
-	await page.screenshot({ path: test.info().outputPath('expanded.png') });
 
 	// Down one height at a time, however long the swipe.
 	expect(await dragHandle(page, 400)).toBe(compact);
@@ -223,7 +217,6 @@ test('turns, drags, flicks, taps and the arrow move the hand sheet between its h
 	expect(lowest).toBeLessThan(compact);
 	// The hidden hand and actions can't be reached by keyboard or screen reader.
 	await expect(panelOf(page).locator('[inert]')).toHaveCount(1);
-	await page.screenshot({ path: test.info().outputPath('lowest.png') });
 	// Up again: a flick, then a slow drag that falls short, then one that gets there.
 	expect(await dragHandle(page, -30)).toBe(compact);
 	expect(await dragHandle(page, -20, { slow: true })).toBe(compact);
@@ -298,7 +291,6 @@ test('a Pending effect is accepted or cancelled with a chosen Ace, compact and e
 		await restingHeight(page);
 		await ace('clubs').click();
 		await expect(accept).toHaveCount(0);
-		await page.screenshot({ path: test.info().outputPath(`ace-${expanded}.png`) });
 		// Another Ace swaps them, and going back spends neither.
 		await ace('diamonds').click();
 		await expect(cancelWith('clubs')).toHaveCount(0);
@@ -361,7 +353,6 @@ test('desktop keeps the panel without a sheet, with the same Ace selection', asy
 	await expect(handleOf(page)).toHaveCount(0);
 	await expect(arrowOf(page)).toHaveCount(0);
 	await page.getByRole('button', { name: 'Select A of clubs', exact: true }).click();
-	await page.screenshot({ path: test.info().outputPath('desktop.png') });
 	await page.getByRole('button', { name: 'Cancel with the A of clubs', exact: true }).click();
 	await expect(page.getByRole('img', { name: 'A of clubs', exact: true })).toBeVisible();
 });

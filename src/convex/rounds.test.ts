@@ -376,6 +376,41 @@ test('an empty draw pile passes the turn, then recycles the played pile below it
 	});
 	expect(hostView.hand.at(-1)).toEqual(card('10h'));
 	for (const other of others) expect(other.seats[0].cardCount).toBe(9);
+	expect(hostView.recentMoves.map(({ seatId, event }) => ({ seatId, event }))).toEqual([
+		{
+			seatId: seatIds[0],
+			event: { kind: 'draw', count: 1, recycles: 1, passed: false, coverWaived: false }
+		},
+		{
+			seatId: seatIds[3],
+			event: { kind: 'play', cards: cards('10s'), activeSuit: 'spades' }
+		},
+		{
+			seatId: seatIds[2],
+			event: { kind: 'play', cards: cards('10h'), activeSuit: 'hearts' }
+		},
+		{
+			seatId: seatIds[1],
+			event: { kind: 'draw', count: 0, recycles: 0, passed: true, coverWaived: false }
+		},
+		{
+			seatId: seatIds[0],
+			event: { kind: 'start', topCard: card('9h') }
+		}
+	]);
+	// A sixth move pushes the start event out of the five-move feed.
+	await host.mutation(api.rounds.play, {
+		roundId,
+		expectedVersion: hostView.version,
+		cards: [card('10h')]
+	});
+	const [after] = await views();
+	expect(after.recentMoves.map(({ version }) => version)).toEqual([5, 4, 3, 2, 1]);
+	expect(after.recentMoves[0].event).toEqual({
+		kind: 'play',
+		cards: cards('10h'),
+		activeSuit: 'hearts'
+	});
 });
 
 test('a pending opening effect blocks ordinary moves until its target accepts it', async () => {
@@ -613,6 +648,11 @@ test('a Seat that owes a 6 cover keeps drawing past an unplayable card, and a co
 			currentSeatId: exhausted.seatIds[1]
 		});
 	expect(next.playable).toEqual(next.hand);
+	expect(next.recentMoves[0]).toEqual({
+		version: 1,
+		seatId: exhausted.seatIds[0],
+		event: { kind: 'draw', count: 0, recycles: 0, passed: true, coverWaived: true }
+	});
 });
 
 test('with drawn-card batching off, a drawn card is played alone, and a drawn 6 still must be covered', async () => {
@@ -695,6 +735,11 @@ test('the starter chooses the active suit for an opening Jack before play contin
 			version: turn.expectedVersion + 1
 		});
 	expect(view.playable).toEqual(cards('8s 10s'));
+	expect(view.recentMoves[0]).toEqual({
+		version: 1,
+		seatId: seatIds[0],
+		event: { kind: 'chooseSuit', suit: 'spades' }
+	});
 	await expect(
 		guest.mutation(api.rounds.chooseSuit, {
 			roundId: view.id,
@@ -892,9 +937,7 @@ test.each([
 test.each([
 	{ top: '7h', rules: {}, effect: { drawCount: 1, skip: false } },
 	{ top: '8h', rules: {}, effect: { drawCount: 2, skip: true } },
-	{ top: '8h', rules: { openingEffects: false }, effect: null },
 	{ top: 'Qs', rules: {}, effect: { drawCount: 5, skip: true } },
-	{ top: 'Qs', rules: { openingEffects: false }, effect: null },
 	{ top: 'Ks', rules: { kingOfSpades: true }, effect: { drawCount: 7, skip: true } },
 	{ top: 'Ks', rules: { kingOfSpades: false }, effect: null },
 	{ top: 'Ks', rules: { kingOfSpades: true, openingEffects: false }, effect: null },
@@ -951,6 +994,11 @@ test('an opening Ace skips the next Seat once they accept it', async () => {
 		expect(seat).toMatchObject({ effect: null, currentSeatId: seatIds[0], drawCount: 26 });
 	expect(guest.hand).toEqual(cards('10h 9s Qc Ac 7d'));
 	expect(host.playable).toEqual(cards('9h'));
+	expect(host.recentMoves[0]).toEqual({
+		version: 1,
+		seatId: seatIds[1],
+		event: { kind: 'accept', count: 0, recycles: 0, skipped: true }
+	});
 });
 
 test('a stale, repeated, or simultaneous accept draws the pending effect only once', async () => {
@@ -1125,109 +1173,6 @@ test('a draw and an accepted effect record only counts, and rejected commands re
 			}
 		]);
 	expect(all[0].hand).toContainEqual(card('Jd'));
-});
-
-test('an empty draw records a pass, then a recycle, and the feed keeps the latest five', async () => {
-	const pass = await opened(
-		[
-			cards('7c 7h 8h Qh Kh Ah 9c 9d'),
-			cards('Kc Kd Ks Ac Ad As Qc Qd Qs'),
-			cards('10h 6h 7d 10c 8c 8d 10d 6c 6d'),
-			cards('10s Jc Jd Js 6s 9s 7s 8s Jh')
-		],
-		card('9h')
-	);
-	const [host, second, third, fourth] = pass.players;
-	const roundId = (await pass.views())[0].id;
-	await second.mutation(api.rounds.draw, { roundId, expectedVersion: 0 });
-	await third.mutation(api.rounds.play, { roundId, expectedVersion: 1, cards: [card('10h')] });
-	await fourth.mutation(api.rounds.play, { roundId, expectedVersion: 2, cards: [card('10s')] });
-	vi.stubGlobal('Math', scriptedMath(shuffleValues(cards('9h 10h'), cards('10h 9h'))));
-	await host.mutation(api.rounds.draw, { roundId, expectedVersion: 3 });
-	vi.unstubAllGlobals();
-	const [view] = await pass.views();
-	expect(view.recentMoves.map(({ seatId, event }) => ({ seatId, event }))).toEqual([
-		{
-			seatId: pass.seatIds[0],
-			event: { kind: 'draw', count: 1, recycles: 1, passed: false, coverWaived: false }
-		},
-		{
-			seatId: pass.seatIds[3],
-			event: { kind: 'play', cards: cards('10s'), activeSuit: 'spades' }
-		},
-		{
-			seatId: pass.seatIds[2],
-			event: { kind: 'play', cards: cards('10h'), activeSuit: 'hearts' }
-		},
-		{
-			seatId: pass.seatIds[1],
-			event: { kind: 'draw', count: 0, recycles: 0, passed: true, coverWaived: false }
-		},
-		{
-			seatId: pass.seatIds[0],
-			event: { kind: 'start', topCard: card('9h') }
-		}
-	]);
-	// A sixth move pushes the start event out of the five-move feed.
-	await host.mutation(api.rounds.play, { roundId, expectedVersion: 4, cards: [card('10h')] });
-	const [after] = await pass.views();
-	expect(after.recentMoves.map(({ version }) => version)).toEqual([5, 4, 3, 2, 1]);
-	expect(after.recentMoves[0].event).toEqual({
-		kind: 'play',
-		cards: cards('10h'),
-		activeSuit: 'hearts'
-	});
-});
-
-test('a 6 cover that cannot be drawn records a waived cover and a pass', async () => {
-	const waived = await opened(
-		[
-			cards('Kc Ks Kd 9c 9s 9d 10c 10s'),
-			cards('7h 8h 9h 10h Jh Qh Kh Ah 6c'),
-			cards('6d 6s 7c 8c Jc Qc Ac 7s 8s'),
-			cards('Js Qs As 7d 8d 10d Jd Qd Ad')
-		],
-		card('6h')
-	);
-	await waived.players[0].mutation(api.rounds.draw, {
-		roundId: (await waived.views())[0].id,
-		expectedVersion: 0
-	});
-	const [, next] = await waived.views();
-	expect(next.recentMoves[0]).toEqual({
-		version: 1,
-		seatId: waived.seatIds[0],
-		event: { kind: 'draw', count: 0, recycles: 0, passed: true, coverWaived: true }
-	});
-});
-
-test('choosing an opening Jack suit and accepting an opening skip record their events', async () => {
-	const jack = await opened([cards('Kc Ks Kd Ad'), cards('Qc Ac 7d 8s 10s')], card('Jh'));
-	const [jackView] = await jack.views();
-	await jack.players[0].mutation(api.rounds.chooseSuit, {
-		roundId: jackView.id,
-		expectedVersion: jackView.version,
-		suit: 'spades'
-	});
-	const [, guest] = await jack.views();
-	expect(guest.recentMoves[0]).toEqual({
-		version: 1,
-		seatId: jack.seatIds[0],
-		event: { kind: 'chooseSuit', suit: 'spades' }
-	});
-
-	const ace = await opened([cards('10c 9h 9c 9d'), cards('10h 9s Qc Ac 7d')], card('Ah'));
-	const [aceView] = await ace.views();
-	await ace.players[1].mutation(api.rounds.accept, {
-		roundId: aceView.id,
-		expectedVersion: aceView.version
-	});
-	const [host] = await ace.views();
-	expect(host.recentMoves[0]).toEqual({
-		version: 1,
-		seatId: ace.seatIds[1],
-		event: { kind: 'accept', count: 0, recycles: 0, skipped: true }
-	});
 });
 
 test.each([
