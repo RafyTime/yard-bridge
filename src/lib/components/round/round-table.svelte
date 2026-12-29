@@ -52,15 +52,29 @@
 	import SuitIcon, { suitTint } from './suit-icon.svelte';
 	import SuitPicker from './suit-picker.svelte';
 	import TableControls from './table-controls.svelte';
+	import VotePanelPrototype, { type VoteMock } from './vote-panel-prototype.svelte';
 
-	let { game, account }: { game: Game; account: ComponentProps<typeof AccountMenu> } = $props();
+	let {
+		game,
+		account,
+		mock
+	}: {
+		game: Game;
+		account: ComponentProps<typeof AccountMenu>;
+		/** PROTOTYPE (#110): a mock Round and the vote panel to show on it. */
+		mock?: VoteMock;
+	} = $props();
 	const client = useConvexClient();
 	// A derived id, so a Game update with the same id keeps the subscription.
 	const gameId = $derived(game.id);
-	const round = useQuery(api.rounds.view, () => ({ gameId }));
+	const round = useQuery(api.rounds.view, () => (mock ? 'skip' : { gameId }));
 	const offline = useOffline();
 	const data = $derived(
-		offline.readOnly ? (offline.savedGame(gameId)?.round ?? undefined) : round.data
+		mock
+			? mock.table
+			: offline.readOnly
+				? (offline.savedGame(gameId)?.round ?? undefined)
+				: round.data
 	);
 	const opponents = $derived(game.seats.filter((seat) => seat.id !== game.viewerSeatId));
 
@@ -83,7 +97,7 @@
 
 	let moving = $state(false);
 	let moveError = $state(false);
-	const frozen = $derived(moving || offline.readOnly);
+	const frozen = $derived(moving || (offline.readOnly && !mock));
 	type Command =
 		| { kind: 'play'; suit?: Suit }
 		| { kind: 'chooseSuit'; suit: Suit }
@@ -97,6 +111,10 @@
 	// table on reconnect, so its outcome there isn't reported as a failure.
 	async function move(table: Round, command: Command) {
 		if (frozen) return;
+		if (mock) {
+			if (command.kind === 'vote') mock.onvote(command.continue);
+			return;
+		}
 		moving = true;
 		moveError = false;
 		const interrupted = offline.watchInterruption();
@@ -368,7 +386,9 @@
 	</aside>
 
 	<div class="flex min-h-0 min-w-0 flex-1 flex-col">
-		<header class="flex items-center gap-1 px-2 pt-2">
+		<header class="relative flex items-center gap-1 px-2 pt-2">
+			<!-- PROTOTYPE (#110): the bar lies over the header, which keeps its real height beneath. -->
+			{#if mock}<div class="absolute inset-x-0 top-0 z-20 px-2 pt-2">{@render mock.bar()}</div>{/if}
 			<Button
 				variant="ghost"
 				class="size-11 shrink-0"
@@ -576,6 +596,7 @@
 							{@const winnerSeat = winner && seatOf(game, winner)}
 							<div class="absolute -inset-x-6 -bottom-2 z-10 flex justify-center" transition:appear>
 								<div
+									data-winner-card
 									class="flex w-max max-w-[calc(100vw-2rem)] shrink-0 items-center gap-3 rounded-2xl border bg-background/90 p-3 shadow-xl backdrop-blur-sm"
 								>
 									{#if winnerSeat}
@@ -673,6 +694,17 @@
 										>
 											{m.game_over_removed({ name: seat.username, round: seat.removedInRound })}
 										</p>{/if}{/each}
+							</div>
+						{:else if result && mock && mock.panel !== 'today' && table.decision}
+							<div class="col-start-1 row-start-1" transition:appear>
+								<VotePanelPrototype
+									{game}
+									{result}
+									decision={table.decision}
+									panel={mock.panel}
+									onvote={(choice) => move(table, { kind: 'vote', continue: choice })}
+									onbreakdown={() => (panel = 'breakdown')}
+								/>
 							</div>
 						{:else if result}
 							{@const own = result.hands.find((hand) => hand.seatId === game.viewerSeatId)}
