@@ -934,7 +934,7 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 		backend,
 		dealDeck([cards('Ks Kd Qs 9c'), cards('Qc Ac 7d 8s Qd')], card('9h'), cards('10h 7c'))
 	);
-	await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+	await expect(roundStatus(page)).toHaveText('Waiting for Mila');
 	await expect(page.getByText('Round 1 · Score cutoff 200', { exact: true })).toBeVisible();
 	const hand = page.getByRole('list', { name: 'Your hand', exact: true });
 	await expect(hand.getByRole('button', { disabled: false })).toHaveCount(0);
@@ -970,7 +970,7 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 	// Rafy learns that the drawn card must be played, but not which card it is (#59).
 	await switchAccount(page, backend, gameURL, 'host@example.com');
 	await expect(roundStatus(page)).toHaveText(
-		'Waiting for Mila… Mila drew a playable card and must play it.'
+		'Waiting for Mila Mila drew a playable card and must play it.'
 	);
 	await expect(page.getByText('10 of hearts', { exact: false })).toHaveCount(0);
 	await expect(page.getByLabel('10 of hearts', { exact: false })).toHaveCount(0);
@@ -978,7 +978,7 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 	await switchAccount(page, backend, gameURL, 'guest@example.com');
 	await drawn.click();
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
-	await expect(roundStatus(page)).toHaveText('Waiting for Rafy…');
+	await expect(roundStatus(page)).toHaveText('Waiting for Rafy');
 	await expect(
 		page.getByRole('button', { name: 'Waiting for your turn', exact: true })
 	).toBeDisabled();
@@ -988,7 +988,7 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 
 	await switchAccount(page, backend, gameURL, 'host@example.com');
 	await page.getByRole('button', { name: 'Draw', exact: true }).click();
-	await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+	await expect(roundStatus(page)).toHaveText('Waiting for Mila');
 	await expect(mila.getByText('5 cards', { exact: true })).toBeAttached();
 	await expect(hand.getByRole('button', { name: '7 of clubs', exact: true })).toBeDisabled();
 	// A username change reaches the table without a reload (#55).
@@ -1004,7 +1004,7 @@ test('players draw once on ordinary turns and play a drawn card only when it can
 	await page.screenshot({ path: test.info().outputPath('ordinary-turn-se.png') });
 	await page.goto(`/uk${new URL(page.url()).search}`);
 	await page.setViewportSize({ width: 320, height: 640 });
-	await expect(roundStatus(page)).toHaveText('Чекаємо на Mila…');
+	await expect(roundStatus(page)).toHaveText('Чекаємо на Mila');
 	await expect(
 		page
 			.getByRole('list', { name: 'Гравці', exact: true })
@@ -1079,7 +1079,7 @@ test('a small phone keeps the hand, Play and Draw in reach and the rules folded 
 
 	// Rafy's next turn has nothing to play, so Ukrainian Draw must fit as well.
 	await page.getByRole('button', { name: 'Покласти', exact: true }).click();
-	await expect(roundStatus(page)).toHaveText('Чекаємо на Rafy…');
+	await expect(roundStatus(page)).toHaveText('Чекаємо на Rafy');
 	await page.goto(gameURL);
 	// The table renders once the client is live, so the account menu below takes its click.
 	await expect(roundStatus(page)).toBeVisible();
@@ -1105,7 +1105,7 @@ test('players arrange a same-rank group, cover a 6, and confirm a Jack suit', as
 		backend,
 		dealDeck([cards('6s Ks Kd 8c'), cards('10h 10s Jc 7d Qd')], card('9h'))
 	);
-	await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+	await expect(roundStatus(page)).toHaveText('Waiting for Mila');
 
 	await switchAccount(page, backend, gameURL, 'guest@example.com');
 	const hand = page.getByRole('list', { name: 'Your hand', exact: true });
@@ -1129,12 +1129,12 @@ test('players arrange a same-rank group, cover a 6, and confirm a Jack suit', as
 
 	// While Rafy owes the cover, Mila sees whom the table waits for (#59).
 	await switchAccount(page, backend, gameURL, 'guest@example.com');
-	await expect(roundStatus(page)).toHaveText('Waiting for Rafy… Rafy must cover the 6.');
+	await expect(roundStatus(page)).toHaveText('Waiting for Rafy Rafy must cover the 6.');
 
 	await switchAccount(page, backend, gameURL, 'host@example.com');
 	await hand.getByRole('button', { name: 'Select K of spades', exact: true }).click();
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
-	await expect(roundStatus(page)).toHaveText('Waiting for Mila…');
+	await expect(roundStatus(page)).toHaveText('Waiting for Mila');
 
 	// A Jack's suit is chosen, can change, and commits only with Play (#57).
 	await switchAccount(page, backend, gameURL, 'guest@example.com');
@@ -1161,7 +1161,7 @@ test('players arrange a same-rank group, cover a 6, and confirm a Jack suit', as
 	await page.goto(`/uk${new URL(page.url()).search}`);
 	await page.setViewportSize({ width: 320, height: 640 });
 	await expect(page.getByText('Активна масть: черви.', { exact: true })).toBeAttached();
-	await expect(roundStatus(page)).toHaveText('Чекаємо на Rafy…');
+	await expect(roundStatus(page)).toHaveText('Чекаємо на Rafy');
 	expect(await fitsWidth(page)).toBe(true);
 	await page.screenshot({ path: test.info().outputPath('wild-turn-uk-phone.png') });
 });
@@ -1188,11 +1188,11 @@ test('a stacked 8 effect waits on its target, who accepts the draw and is skippe
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	// The table waits on the Pending effect's target (#59).
 	await expect(roundStatus(page)).toHaveText(
-		'Waiting for Rafy… Rafy must draw 4 cards and miss this turn.'
+		'Waiting for Rafy Rafy must draw 4 cards and miss this turn.'
 	);
 	await expect(page.getByRole('button', { name: /^Accept/ })).toHaveCount(0);
 	await page.goto(`/uk${new URL(page.url()).search}`);
-	await expect(roundStatus(page)).toHaveText('Чекаємо на Rafy… Rafy бере 4 карти і пропускає хід.');
+	await expect(roundStatus(page)).toHaveText('Чекаємо на Rafy Rafy бере 4 карти і пропускає хід.');
 	await page.goto(gameURL);
 	// The table renders once the client is live, so the account menu below takes its click.
 	await expect(roundStatus(page)).toBeVisible();
@@ -1208,7 +1208,7 @@ test('a stacked 8 effect waits on its target, who accepts the draw and is skippe
 	expect(await fitsWidth(page)).toBe(true);
 	await page.screenshot({ path: test.info().outputPath('draw-effect-uk-phone.png') });
 	await page.getByRole('button', { name: 'Прийняти й узяти 4 карти', exact: true }).click();
-	await expect(roundStatus(page)).toHaveText('Чекаємо на Mila…');
+	await expect(roundStatus(page)).toHaveText('Чекаємо на Mila');
 	const mila = page
 		.getByRole('list', { name: 'Гравці', exact: true })
 		.getByRole('listitem')
@@ -1241,7 +1241,10 @@ test('an Ace cancels an incoming 7 when the Table rules allow it', async ({ page
 	await expect(roundStatus(page)).toHaveText(
 		'Draw 1 card, then take your turn. Or cancel the whole effect with an Ace.'
 	);
-	await page.getByRole('button', { name: 'Cancel with the A of clubs', exact: true }).click();
+	const cancel = page.getByRole('button', { name: 'Cancel with the A of clubs', exact: true });
+	await expect(cancel).toHaveCount(0);
+	await hand.getByRole('button', { name: 'Select A of clubs', exact: true }).click();
+	await cancel.click();
 	await expect(page.getByRole('img', { name: 'A of clubs', exact: true })).toBeVisible();
 	await expect((await recentMoves(page)).first()).toHaveText(
 		'Rafy played the A of clubs and cancelled the pending effect.'

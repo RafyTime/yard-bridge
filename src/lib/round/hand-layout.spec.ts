@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import type { Card } from '../../convex/cards';
-import { layoutHand } from './hand-layout';
+import { layoutCompactHand, layoutHand } from './hand-layout';
 
 const hand = (labels: string) =>
 	labels.split(' ').map((label): Card => {
@@ -59,5 +59,36 @@ describe('layoutHand', () => {
 		expect(layout.rows).toBe(1);
 		const xs = layout.cards.map(({ x }) => x);
 		expect(Math.min(...xs.slice(1).map((x, i) => x - xs[i]))).toBeGreaterThanOrEqual(28);
+	});
+});
+
+describe('layoutCompactHand', () => {
+	const strips = ({ cards }: ReturnType<typeof layoutCompactHand>) =>
+		cards.slice(1).map(({ x }, i) => x - cards[i].x);
+
+	it('centres a small hand in one row without overlap', () => {
+		const layout = layoutCompactHand(hand('Kh 6s 9c'), 360);
+		expect(layout.cards.map(({ card }) => short(card))).toEqual(['6s', '9c', 'Kh']);
+		expect(layout.cards.map(({ x }) => x)).toEqual([78, 148, 218]);
+		expect(layout.width).toBe(360);
+	});
+
+	it('fills the width, giving a covered 10 the wider strip its rank needs', () => {
+		const layout = layoutCompactHand(hand('6c 7c 8c 9c 10c 10d Jc Qc Kc Ac'), 360);
+		expect(layout.width).toBe(360);
+		const shown = strips(layout);
+		expect(shown.slice(4, 6)).toEqual([36, 36]);
+		for (const strip of shown) expect(strip).toBeGreaterThanOrEqual(30);
+		expect(layout.cards.at(-1)!.x + 64).toBeCloseTo(360);
+	});
+
+	it('scrolls past the width rather than covering a rank', () => {
+		const layout = layoutCompactHand(
+			hand('6c 6d 6h 7c 7d 7h 8c 8d 8h 9c 9d 10c 10d 10h Jc Jd Qc Qd Kc Ac'),
+			288
+		);
+		expect(strips(layout)).toEqual([...Array(11).fill(30), 36, 36, 36, ...Array(5).fill(30)]);
+		expect(layout.width).toBe(16 * 30 + 3 * 36 + 64);
+		expect(layout.cards[0].x).toBe(0);
 	});
 });

@@ -9,6 +9,16 @@ export const minStrip = 28;
 // The front row covers the back row's lower half, leaving its rank and small suit visible.
 export const rowOffset = 50;
 
+// The compact sheet (#94) shows the top of one row: room for a lifted card and its badge, then the
+// rank and small suit. A covered card keeps enough width for its rank; "10" is the widest.
+export const compactHand = { lift: 12, height: 66 };
+const compactStrip = 30;
+const compactTenStrip = 36;
+
+// Room above the full hand for a lifted card and its badges.
+export const handLift = 20;
+export const fullHandHeight = (rows: number) => handLift + handCard.height + (rows - 1) * rowOffset;
+
 export type HandSpot = { card: Card; x: number; y: number };
 
 // Where each card of the hand sits inside a strip `width` pixels wide: one row while every card
@@ -16,7 +26,7 @@ export type HandSpot = { card: Card; x: number; y: number };
 // Round normally reaches). Rows are cut evenly, moved to a nearby rank boundary when that still
 // fits, so a group of one rank stays together.
 export function layoutHand(hand: readonly Card[], width: number) {
-	const cards = hand.toSorted((a, b) => ranks.indexOf(a.rank) - ranks.indexOf(b.rank));
+	const cards = sorted(hand);
 	const fits = (chunks: Card[][]) =>
 		chunks.every((chunk) => chunk.length < 2 || stepOf(chunk, width) >= minStrip);
 	for (let rows = 1; ; rows++) {
@@ -30,6 +40,36 @@ export function layoutHand(hand: readonly Card[], width: number) {
 			};
 		}
 	}
+}
+
+const sorted = (hand: readonly Card[]) =>
+	hand.toSorted((a, b) => ranks.indexOf(a.rank) - ranks.indexOf(b.rank));
+
+// Where each card sits in the compact sheet's single row, in the same order as `layoutHand`. The
+// row fits `width` while every covered rank stays readable, and is wider than it otherwise.
+export function layoutCompactHand(hand: readonly Card[], width: number) {
+	const cards = sorted(hand);
+	const covered = cards.slice(0, -1);
+	const tens = covered.filter(({ rank }) => rank === '10').length;
+	const room = width - handCard.width;
+	const even = room / Math.max(covered.length, 1);
+	// When an even share is too tight for a 10, the other cards share what the 10s leave.
+	const step =
+		even >= compactTenStrip
+			? Math.min(even, handCard.width + gap)
+			: (room - tens * compactTenStrip) / Math.max(covered.length - tens, 1);
+	let end = 0;
+	const xs = cards.map(({ rank }) => {
+		const x = end;
+		end += Math.max(step, rank === '10' ? compactTenStrip : compactStrip);
+		return x;
+	});
+	const taken = (xs.at(-1) ?? 0) + handCard.width;
+	const offset = Math.max(0, (width - taken) / 2);
+	return {
+		width: Math.max(width, taken),
+		cards: cards.map((card, i) => ({ card, x: xs[i] + offset }))
+	};
 }
 
 function split(cards: readonly Card[], rows: number, atRanks: boolean) {
