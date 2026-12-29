@@ -54,44 +54,13 @@ worker.addEventListener('install', (event) => {
 	);
 });
 
-let inFlightFetches = 0;
-
-void worker.clients.matchAll({ includeUncontrolled: true }).then((clients) => {
-	for (const client of clients) {
-		client.postMessage(`[DEBUG-sw113] sw:${version} eval`);
-	}
-});
-
 worker.addEventListener('message', (event) => {
-	const source = event.source;
-	if (event.data === 'yard-bridge:debug-ping') {
-		source?.postMessage(`[DEBUG-sw113] sw:${version} pong inFlightFetches=${inFlightFetches}`);
-		return;
-	}
-	if (event.data === skipWaitingMessage) {
-		source?.postMessage(
-			`[DEBUG-sw113] sw:${version} message-received inFlightFetches=${inFlightFetches}`
-		);
-		event.waitUntil(
-			worker
-				.skipWaiting()
-				.then(() => {
-					source?.postMessage(`[DEBUG-sw113] sw:${version} skipWaiting-resolved`);
-				})
-				.catch((error: unknown) => {
-					source?.postMessage(`[DEBUG-sw113] sw:${version} skipWaiting-rejected ${String(error)}`);
-				})
-		);
-	}
+	if (event.data === skipWaitingMessage) event.waitUntil(worker.skipWaiting());
 });
 
 worker.addEventListener('activate', (event) => {
 	event.waitUntil(
 		(async () => {
-			const clients = await worker.clients.matchAll({ includeUncontrolled: true });
-			for (const client of clients) {
-				client.postMessage(`[DEBUG-sw113] sw:${version} activate-start`);
-			}
 			const cacheNames = await caches.keys();
 			await Promise.all(
 				cacheNames
@@ -106,13 +75,6 @@ worker.addEventListener('activate', (event) => {
 worker.addEventListener('fetch', (event) => {
 	const { request } = event;
 	const url = new URL(request.url);
-	void worker.clients.matchAll({ includeUncontrolled: true }).then((clients) => {
-		for (const client of clients) {
-			client.postMessage(
-				`[DEBUG-sw113] sw:${version} fetch ${request.method} ${url.pathname}${url.search} mode=${request.mode} dest=${request.destination}`
-			);
-		}
-	});
 
 	// Only serve known build output. Backend traffic and unknown routes use the network.
 	if (request.method !== 'GET' || url.origin !== worker.location.origin) return;
@@ -122,14 +84,9 @@ worker.addEventListener('fetch', (event) => {
 
 	event.respondWith(
 		(async () => {
-			inFlightFetches++;
-			try {
-				const cache = await caches.open(cacheName);
-				// Use one build's HTML and assets together, including while offline.
-				return (await cache.match(url.pathname)) ?? fetch(request);
-			} finally {
-				inFlightFetches--;
-			}
+			const cache = await caches.open(cacheName);
+			// Use one build's HTML and assets together, including while offline.
+			return (await cache.match(url.pathname)) ?? fetch(request);
 		})()
 	);
 });

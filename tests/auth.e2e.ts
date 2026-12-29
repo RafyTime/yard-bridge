@@ -1399,18 +1399,6 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 	deployment.release();
 	// A tab launched now finds the new build; the Round table keeps its notice out of the way.
 	const other = await context.newPage();
-	const debugLogs: string[] = [];
-	for (const [label, tab] of [
-		['page', page],
-		['other', other]
-	] as const) {
-		tab.on('console', (msg) => {
-			const text = msg.text();
-			if (text.includes('[DEBUG-sw113]') || text.includes('Update did not take over')) {
-				debugLogs.push(`[${label}] ${text}`);
-			}
-		});
-	}
 	await other.goto(deployment.url('/'));
 	const reload = other.getByRole('button', { name: 'Reload to update', exact: true });
 	await expect(reload).toBeVisible();
@@ -1463,7 +1451,6 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 			.getByRole('alert')
 			.textContent({ timeout: 1_000 })
 			.catch(() => null);
-		if (debugLogs.length) console.log(debugLogs.join('\n'));
 		if (alert) {
 			throw new Error(`Update did not apply (other tab alert: ${alert.trim()})`, { cause: error });
 		}
@@ -1474,17 +1461,16 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 	await expect(page.getByRole('link', { name: /Update table/ })).toBeVisible();
 });
 
-test.describe('[DEBUG-sw113] chromium ServiceWorker trace', () => {
+test.describe('verify update takeover under load (temporary 20x)', () => {
 	test.describe.configure({ retries: 0 });
 	for (let repeat = 1; repeat <= 20; repeat++) {
-		test(`[DEBUG-sw113] trace-play-only ${repeat}`, async ({
-			browser,
+		test(`verify ${repeat}: an update waits while any tab has a live Round or an unresolved move`, async ({
 			page,
 			context,
 			backend,
 			deployment
 		}) => {
-			test.skip(test.info().project.name !== 'chromium', 'Chromium-only temporary repro');
+			test.skip(test.info().project.name !== 'chromium', 'Chromium-only verification');
 			test.slow();
 			await page.goto(deployment.url('/'));
 			await signInAs(page, backend, 'host@example.com');
@@ -1519,7 +1505,13 @@ test.describe('[DEBUG-sw113] chromium ServiceWorker trace', () => {
 			const reload = other.getByRole('button', { name: 'Reload to update', exact: true });
 			await expect(reload).toBeVisible();
 
+			const resumeDraw = backend.pauseNextMutation('rounds:draw');
 			await page.getByRole('button', { name: 'Draw', exact: true }).click();
+			await reload.click();
+			await expect(other.getByRole('alert')).toHaveText(
+				'A move is still waiting for confirmation. Try again once it goes through.'
+			);
+			resumeDraw();
 			await expect(
 				page.getByRole('status').filter({ hasText: 'Play the 10 of hearts you drew.' })
 			).toBeVisible();
@@ -1532,42 +1524,15 @@ test.describe('[DEBUG-sw113] chromium ServiceWorker trace', () => {
 			await expect(other.getByRole('alert')).toHaveText(
 				'A move is still waiting for confirmation. Try again once it goes through.'
 			);
-			await browser.startTracing(other, { categories: ['ServiceWorker'] });
-			let tracing = true;
-			try {
-				resumePlay();
-				await expect(
-					page.getByRole('button', { name: 'Reload to update', exact: true })
-				).toBeVisible();
-				await expect
-					.poll(() => other.evaluate(async () => (await navigator.locks.query()).held?.length ?? 0))
-					.toBe(0);
-				await reload.click();
-				try {
-					await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 12_000 });
-				} catch (error) {
-					const raw = await browser.stopTracing();
-					tracing = false;
-					const parsed = JSON.parse(raw.toString('utf8')) as {
-						traceEvents?: Array<{ name?: string; ph?: string; ts?: number; args?: unknown }>;
-					};
-					const swEvents = (parsed.traceEvents ?? []).filter((e) => e.name && e.ts);
-					const baseTs = swEvents[0]?.ts ?? 0;
-					console.log(
-						`[DEBUG-sw113] trace-play-only ${repeat} FAILED Chromium ServiceWorker trace (${swEvents.length} events):\n` +
-							swEvents
-								.slice(0, 120)
-								.map(
-									(e) =>
-										`[+${(((e.ts ?? 0) - baseTs) / 1000).toFixed(1)}ms] ${e.ph} ${e.name} ${JSON.stringify(e.args ?? {})}`
-								)
-								.join('\n')
-					);
-					throw error;
-				}
-			} finally {
-				if (tracing) await browser.stopTracing().catch(() => {});
-			}
+			resumePlay();
+			await expect(
+				page.getByRole('button', { name: 'Reload to update', exact: true })
+			).toBeVisible();
+			await expect
+				.poll(() => other.evaluate(async () => (await navigator.locks.query()).held?.length ?? 0))
+				.toBe(0);
+			await reload.click();
+			await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 15_000 });
 			await expect(nextBuildHtml(page)).toHaveCount(1);
 		});
 	}

@@ -184,3 +184,39 @@ updateTest(
 		await expect(nextBuildHtml(page)).toHaveCount(1);
 	}
 );
+
+updateTest(
+	'a fresh tap recovers and updates every open tab when skipWaiting stays stuck',
+	async ({ page, context, deployment }) => {
+		await page.goto(deployment.url('/'));
+		await serviceWorkerControls(page);
+		const other = await context.newPage();
+		await other.goto(deployment.url('/uk'));
+		await serviceWorkerControls(other);
+
+		deployment.release();
+		await page.reload();
+		const reload = page.getByRole('button', { name: 'Reload to update', exact: true });
+		const failure = page
+			.getByRole('alert')
+			.filter({ hasText: "Couldn't apply the update. Try again." });
+		await expect(reload).toBeVisible();
+
+		// Simulate Chromium ignoring skipWaiting() on the waiting worker.
+		await page.evaluate(async () => {
+			const waiting = (await navigator.serviceWorker.getRegistration())?.waiting;
+			if (!waiting) throw new Error('No build is waiting.');
+			waiting.postMessage = () => {};
+		});
+		await reload.click();
+		await expect(failure).toBeVisible({ timeout: 20_000 });
+		await expect(reload).toBeEnabled();
+		await expect(nextBuildHtml(page)).toHaveCount(0);
+		await expect(nextBuildHtml(other)).toHaveCount(0);
+
+		// A fresh tap recovers without needing a manual reload, updating both tabs.
+		await reload.click();
+		await expect(nextBuildHtml(page)).toHaveCount(1);
+		await expect(nextBuildHtml(other)).toHaveCount(1);
+	}
+);
