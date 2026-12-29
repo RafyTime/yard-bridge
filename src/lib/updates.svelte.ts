@@ -181,13 +181,32 @@ class Updates {
 		// Resolving releases the gate. After a takeover this never resolves: the reload unloads this
 		// tab and frees it, so play elsewhere waits until those tabs have seen the takeover too.
 		return new Promise<void>((resolve) => {
+			const onMessage = (event: MessageEvent) => {
+				if (typeof event.data === 'string' && event.data.startsWith('[DEBUG-sw113]')) {
+					console.log(event.data);
+				}
+			};
 			const stopWatching = () => {
 				clearTimeout(timeout);
 				worker.removeEventListener('statechange', onState);
-				serviceWorker.removeEventListener('controllerchange', stopWatching);
+				serviceWorker.removeEventListener('controllerchange', onControllerChange);
+			};
+			const onControllerChange = () => {
+				console.log(`[DEBUG-sw113] controllerchange worker=${worker.state}`);
+				stopWatching();
+				serviceWorker.removeEventListener('message', onMessage);
 			};
 			// A worker that goes redundant or stays waiting ends the attempt visibly.
 			const fail = () => {
+				void serviceWorker.getRegistration().then(async (reg) => {
+					reg?.active?.postMessage('yard-bridge:debug-ping');
+					reg?.waiting?.postMessage('yard-bridge:debug-ping');
+					const lockState = await locks?.query();
+					console.log(
+						`[DEBUG-sw113] fail snapshot: worker=${worker.state} reg.active=${reg?.active?.state} reg.waiting=${reg?.waiting?.state} reg.installing=${reg?.installing?.state} sameWaiting=${worker === reg?.waiting} controller=${serviceWorker.controller?.state} locksHeld=${lockState?.held?.map((l) => l.name).join(',')} locksPending=${lockState?.pending?.map((l) => l.name).join(',')}`
+					);
+					setTimeout(() => serviceWorker.removeEventListener('message', onMessage), 500);
+				});
 				stopWatching();
 				resolve();
 				if (worker.state === 'activating' || worker.state === 'activated') return;
@@ -196,12 +215,17 @@ class Updates {
 				this.applying = false;
 			};
 			const onState = () => {
+				console.log(`[DEBUG-sw113] worker statechange -> ${worker.state}`);
 				if (worker.state === 'redundant') fail();
 			};
 			const timeout = setTimeout(fail, takeoverTimeout);
 			worker.addEventListener('statechange', onState);
 			// The controller change reloads every tab.
-			serviceWorker.addEventListener('controllerchange', stopWatching);
+			serviceWorker.addEventListener('controllerchange', onControllerChange);
+			serviceWorker.addEventListener('message', onMessage);
+			console.log(
+				`[DEBUG-sw113] handOff postMessage worker=${worker.state} controller=${serviceWorker.controller?.state}`
+			);
 			worker.postMessage(skipWaitingMessage);
 		});
 	}

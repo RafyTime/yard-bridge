@@ -54,13 +54,36 @@ worker.addEventListener('install', (event) => {
 	);
 });
 
+let inFlightFetches = 0;
+
 worker.addEventListener('message', (event) => {
-	if (event.data === skipWaitingMessage) event.waitUntil(worker.skipWaiting());
+	const source = event.source;
+	if (event.data === 'yard-bridge:debug-ping') {
+		source?.postMessage(`[DEBUG-sw113] sw:${version} pong inFlightFetches=${inFlightFetches}`);
+		return;
+	}
+	if (event.data === skipWaitingMessage) {
+		source?.postMessage(`[DEBUG-sw113] sw:${version} message-received inFlightFetches=${inFlightFetches}`);
+		event.waitUntil(
+			worker
+				.skipWaiting()
+				.then(() => {
+					source?.postMessage(`[DEBUG-sw113] sw:${version} skipWaiting-resolved`);
+				})
+				.catch((error: unknown) => {
+					source?.postMessage(`[DEBUG-sw113] sw:${version} skipWaiting-rejected ${String(error)}`);
+				})
+		);
+	}
 });
 
 worker.addEventListener('activate', (event) => {
 	event.waitUntil(
 		(async () => {
+			const clients = await worker.clients.matchAll({ includeUncontrolled: true });
+			for (const client of clients) {
+				client.postMessage(`[DEBUG-sw113] sw:${version} activate-start`);
+			}
 			const cacheNames = await caches.keys();
 			await Promise.all(
 				cacheNames
@@ -84,9 +107,14 @@ worker.addEventListener('fetch', (event) => {
 
 	event.respondWith(
 		(async () => {
-			const cache = await caches.open(cacheName);
-			// Use one build's HTML and assets together, including while offline.
-			return (await cache.match(url.pathname)) ?? fetch(request);
+			inFlightFetches++;
+			try {
+				const cache = await caches.open(cacheName);
+				// Use one build's HTML and assets together, including while offline.
+				return (await cache.match(url.pathname)) ?? fetch(request);
+			} finally {
+				inFlightFetches--;
+			}
 		})()
 	);
 });
