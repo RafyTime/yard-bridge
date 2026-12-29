@@ -1476,10 +1476,16 @@ test('an update waits while any tab has a live Round or an unresolved move', asy
 
 test.describe('[DEBUG-sw113] minimal takeover cuts', () => {
 	test.describe.configure({ retries: 0 });
-	for (let repeat = 1; repeat <= 30; repeat++) {
-		test(`[DEBUG-sw113] cut1-2tab ${repeat}`, async ({ page, context, deployment }) => {
+	for (let repeat = 1; repeat <= 20; repeat++) {
+		test(`[DEBUG-sw113] cut3-signed-in ${repeat}`, async ({
+			page,
+			context,
+			backend,
+			deployment
+		}) => {
 			test.skip(test.info().project.name !== 'chromium', 'Chromium-only temporary repro');
 			await page.goto(deployment.url('/'));
+			await signInAs(page, backend, 'host@example.com');
 			await page.evaluate(async () => {
 				await navigator.serviceWorker.ready;
 				if (navigator.serviceWorker.controller) return;
@@ -1520,15 +1526,15 @@ test.describe('[DEBUG-sw113] minimal takeover cuts', () => {
 			try {
 				await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 12_000 });
 			} catch (error) {
-				console.log(`[DEBUG-sw113] cut1-2tab ${repeat} FAILED logs:\n` + debugLogs.join('\n'));
+				console.log(`[DEBUG-sw113] cut3-signed-in ${repeat} FAILED logs:\n` + debugLogs.join('\n'));
 				throw error;
 			}
 			await expect(nextBuildHtml(page)).toHaveCount(1);
 		});
 	}
 
-	for (let repeat = 1; repeat <= 30; repeat++) {
-		test(`[DEBUG-sw113] cut2-1tab ${repeat}`, async ({ page, context, deployment }) => {
+	for (let repeat = 1; repeat <= 20; repeat++) {
+		test(`[DEBUG-sw113] cut4-with-locks ${repeat}`, async ({ page, context, deployment }) => {
 			test.skip(test.info().project.name !== 'chromium', 'Chromium-only temporary repro');
 			await page.goto(deployment.url('/'));
 			await page.evaluate(async () => {
@@ -1541,9 +1547,10 @@ test.describe('[DEBUG-sw113] minimal takeover cuts', () => {
 				);
 			});
 			deployment.release();
+			const other = await context.newPage();
 			const debugLogs: string[] = [];
 			const t0 = Date.now();
-			const cdp = await context.newCDPSession(page);
+			const cdp = await context.newCDPSession(other);
 			await cdp.send('ServiceWorker.enable');
 			cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
 				for (const v of versions) {
@@ -1552,22 +1559,49 @@ test.describe('[DEBUG-sw113] minimal takeover cuts', () => {
 					);
 				}
 			});
-			page.on('console', (msg) => {
-				const text = msg.text();
-				if (text.includes('[DEBUG-sw113]') || text.includes('Update did not take over')) {
-					debugLogs.push(`[+${Date.now() - t0}ms][page] ${text}`);
-				}
-			});
-			await page.reload();
-			const reload = page.getByRole('button', { name: 'Reload to update', exact: true });
+			for (const [label, tab] of [
+				['page', page],
+				['other', other]
+			] as const) {
+				tab.on('console', (msg) => {
+					const text = msg.text();
+					if (text.includes('[DEBUG-sw113]') || text.includes('Update did not take over')) {
+						debugLogs.push(`[+${Date.now() - t0}ms][${label}] ${text}`);
+					}
+				});
+			}
+			await other.goto(deployment.url('/'));
+			const reload = other.getByRole('button', { name: 'Reload to update', exact: true });
 			await expect(reload).toBeVisible();
+			await page.evaluate(
+				() =>
+					new Promise<void>((taken) => {
+						void navigator.locks.request('yard-bridge:play', { mode: 'shared' }, () => {
+							taken();
+							return new Promise<void>((release) =>
+								Object.assign(window, { releaseCutLock: release })
+							);
+						});
+					})
+			);
+			await reload.click();
+			await expect(other.getByRole('alert')).toBeVisible();
+			await page.evaluate(() =>
+				(window as Window & { releaseCutLock?: () => void }).releaseCutLock?.()
+			);
+			await expect
+				.poll(() => other.evaluate(async () => (await navigator.locks.query()).held?.length ?? 0))
+				.toBe(0);
 			await reload.click();
 			try {
-				await expect(nextBuildHtml(page)).toHaveCount(1, { timeout: 12_000 });
+				await expect(nextBuildHtml(other)).toHaveCount(1, { timeout: 12_000 });
 			} catch (error) {
-				console.log(`[DEBUG-sw113] cut2-1tab ${repeat} FAILED logs:\n` + debugLogs.join('\n'));
+				console.log(
+					`[DEBUG-sw113] cut4-with-locks ${repeat} FAILED logs:\n` + debugLogs.join('\n')
+				);
 				throw error;
 			}
+			await expect(nextBuildHtml(page)).toHaveCount(1);
 		});
 	}
 });
