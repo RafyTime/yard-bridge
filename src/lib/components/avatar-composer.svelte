@@ -29,11 +29,8 @@
 		children
 	}: {
 		username: string;
-		/** The saved avatar. */
 		avatar: Avatar;
-		/** Shows the saved avatar without letting it change. */
 		readOnly: boolean;
-		/** Rendered between the stage and the pickers. */
 		children: Snippet;
 	} = $props();
 

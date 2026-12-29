@@ -6,7 +6,6 @@ import type { RulesConfiguration } from './rules';
 // A Round whose frozen rules have been read through `currentRules`.
 export type Round = Omit<Doc<'rounds'>, 'rules'> & { rules: RulesConfiguration };
 
-// What the next card must match: the top card, the active suit, and any 6 awaiting a cover.
 export type Table = { top: Card; activeSuit: Suit | null; mustCover: boolean };
 
 export const tableOf = (round: Pick<Round, 'playedPile' | 'activeSuit' | 'mustCover'>): Table => ({
@@ -92,13 +91,11 @@ export function declaresBridge(
 	return rules.bridgeDeclaration === 'four-of-a-kind' || rank === 'J';
 }
 
-// Jacks at the end of a batch, each deducted from a finishing hand.
 export function trailingJacks(batch: readonly Card[]) {
 	const index = batch.findLastIndex((card) => card.rank !== 'J');
 	return batch.length - 1 - index;
 }
 
-// Pending states that Play and Draw cannot resolve, with the reason shown to the mover.
 export function blockedReason(round: Pick<Round, 'opening' | 'effect' | 'result'>) {
 	if (round.result) return 'The Round is over';
 	if (round.opening.kind === 'choose-suit') return 'The opening card must be resolved first';
@@ -106,8 +103,6 @@ export function blockedReason(round: Pick<Round, 'opening' | 'effect' | 'result'
 	return null;
 }
 
-// Cards that may start the Seat's batch now: only the drawn card after a Draw, otherwise every
-// match in hand.
 export function playableCards(
 	round: Pick<
 		Round,
@@ -128,7 +123,6 @@ export function playableCards(
 	return hand.filter((card) => canPlay(tableOf(round), card));
 }
 
-// Aces the Seat may play to cancel the pending effect aimed at it, under the cancellation rule.
 export function cancelAces(
 	round: Pick<Round, 'rules' | 'effect'>,
 	seatId: Id<'seats'>,
@@ -138,7 +132,6 @@ export function cancelAces(
 	return hand.filter((card) => card.rank === 'A');
 }
 
-// Table order follows the Round's Seat list.
 export function nextSeatId(round: Pick<Round, 'handCounts' | 'currentSeatId'>) {
 	const index = round.handCounts.findIndex((seat) => seat.seatId === round.currentSeatId);
 	return round.handCounts[(index + 1) % round.handCounts.length].seatId;
@@ -150,8 +143,6 @@ export function withCardCount(round: Round, seatId: Id<'seats'>, cardCount: numb
 
 type Piles = Pick<Round, 'drawPile' | 'playedPile' | 'recycles'>;
 
-// Take the next card, recycling the played pile below its top card when the draw pile is empty.
-// `card` is null when nothing more can be drawn or recycled.
 function takeCard({ drawPile, playedPile, recycles }: Piles) {
 	if (!drawPile.length) {
 		if (playedPile.length < 2) return { card: null, drawPile, playedPile, recycles };
@@ -163,8 +154,6 @@ function takeCard({ drawPile, playedPile, recycles }: Piles) {
 	return { card, drawPile: rest, playedPile, recycles };
 }
 
-// Draw while `more` accepts the cards drawn so far. Stops early when nothing more can be drawn
-// or recycled.
 function drawWhile(
 	{ drawPile, playedPile, recycles }: Piles,
 	more: (drawn: readonly Card[]) => boolean
@@ -180,7 +169,6 @@ function drawWhile(
 	return { drawn, ...piles };
 }
 
-// Draw up to `count` cards. A short pile yields only what can be drawn after recycling.
 export function drawCards(piles: Piles, count: number) {
 	return drawWhile(piles, (drawn) => drawn.length < count);
 }

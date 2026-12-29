@@ -35,7 +35,6 @@ class Install {
 	);
 	dismissed = $state(browser && readDismissed());
 	readonly route: InstallRoute = $derived(this.#prompt ? 'native' : this.#manual);
-	/** The sign-in card ends on an install offer until this browser installs or declines it. */
 	readonly offered = $derived(!this.installed && !this.dismissed);
 
 	constructor() {
@@ -64,7 +63,6 @@ class Install {
 		}
 	}
 
-	/** Opens the browser's own install dialog; a decline counts as a dismissal. */
 	async prompt() {
 		const event = this.#prompt;
 		if (!event) throw new Error('No native install prompt is available.');

@@ -11,7 +11,6 @@ import { openDecision } from './rounds';
 // Host interventions for when real life interrupts the table. A stopped Round scores nothing:
 // its hands are revealed with no points, and earlier Game scores stay as they were.
 
-// Load a Game and the caller's Seat in it, rejecting outsiders.
 async function seatedGame(ctx: MutationCtx, gameId: Id<'games'>) {
 	const player = await requirePlayer(ctx);
 	const game = await ctx.db.get('games', gameId);
@@ -25,7 +24,6 @@ async function seatedGame(ctx: MutationCtx, gameId: Id<'games'>) {
 	return { game, seat };
 }
 
-// Record an intervention on the Round, stopping it unscored if it is still in play.
 async function intervene(
 	ctx: MutationCtx,
 	round: Doc<'rounds'>,
@@ -57,7 +55,6 @@ async function stoppedResult(ctx: MutationCtx, round: Doc<'rounds'>): Promise<Ro
 	return { ending: { kind: 'stopped' }, multiplier: 1, hands };
 }
 
-// The Host stops the Round in play. Its version guards against stopping a newer Round.
 export const stopRound = mutation({
 	args: { roundId: v.id('rounds'), expectedVersion: v.number() },
 	returns: v.null(),

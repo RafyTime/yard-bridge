@@ -58,7 +58,6 @@
 	// A derived id, so a Game update with the same id keeps the subscription.
 	const gameId = $derived(game.id);
 	const round = useQuery(api.rounds.view, () => ({ gameId }));
-	// Without a fresh authorized sync the table is the saved one, and every command waits.
 	const offline = useOffline();
 	const data = $derived(
 		offline.readOnly ? (offline.savedGame(gameId)?.round ?? undefined) : round.data
@@ -152,7 +151,6 @@
 		if (live) return updates.hold('live-round');
 	});
 
-	// The server's batch check, so the hand offers only cards the Rules configuration lets follow.
 	function legalBatch(table: Round, batch: readonly Card[]) {
 		const { topCard: top, activeSuit, mustCover, drawnCard } = table;
 		return !batchProblem({ top, activeSuit, mustCover, drawnCard }, batch, game.rules);
@@ -174,7 +172,6 @@
 		select(table, cards, keep ? jackSuit : null);
 	}
 
-	// Where cards fly from and to.
 	let drawPile: HTMLElement | undefined = $state();
 	const seatElements: Partial<Record<SeatId, HTMLElement>> = $state({});
 	// The panel's height pads the table so it scrolls clear of it. A sheet keeps the room it needs
@@ -271,7 +268,6 @@
 			return { seatId: last.seatId, title: describeEvent(game, last), tone: 'done' };
 		return statusOf(game, table, { chosen, jackSuit });
 	});
-	// When an opponent takes cards, card backs fly from the draw pile to their Seat.
 	let seen: { roundId: Round['id']; version: number; counts: Map<SeatId, number> } | null = null;
 	$effect(() => {
 		const table = data;
@@ -289,7 +285,6 @@
 	});
 
 	let panel = $state<'feed' | 'rules' | 'menu' | 'breakdown' | null>(null);
-	// A Game that ends has no controls left, so its menu closes.
 	$effect(() => {
 		if (game.status !== 'active' && panel === 'menu') panel = null;
 	});
@@ -343,7 +338,6 @@
 {/snippet}
 
 <div class="flex h-svh bg-background lg:grid lg:grid-cols-[17rem_1fr_20rem]">
-	<!-- Desktop: the players and the Host controls. -->
 	<aside class="hidden flex-col gap-6 overflow-y-auto border-r p-4 lg:flex">
 		<section class="flex flex-col gap-3">
 			<h2 class="font-semibold">{m.lobby_players()}</h2>
@@ -405,7 +399,6 @@
 			<AccountMenu {...account} />
 		</header>
 
-		<!-- The table shows the saved state, dated, until a fresh authorized sync. -->
 		<div class="flex justify-center px-3"><ConnectionStatus /></div>
 		{#if round.error && !offline.readOnly}<p role="alert" class="p-4">{m.round_load_error()}</p>
 		{:else if !data}<p role="status" class="p-4">{m.round_loading()}</p>
@@ -425,8 +418,6 @@
 				legalBatch(table, chosen)}
 			{@const needsSuit = chosen.at(-1)?.rank === 'J'}
 
-			<!-- Opponents across the top, with the turn and the Host marked. Names shorten only when the
-			     row runs out of room. -->
 			<ul
 				class="flex justify-center gap-4 px-3 pt-2 sm:gap-10 short:pt-1"
 				aria-label={m.lobby_players()}
@@ -487,7 +478,6 @@
 									>
 								</p>
 							{:else}
-								<!-- A few backs suggest the hand; the count carries the number. -->
 								<div class="flex items-center gap-1.5">
 									<div class="flex" aria-hidden="true">
 										{#each Array.from({ length: Math.min(held.cardCount, 4) }, (_, i) => i) as i (i)}<div
@@ -512,8 +502,6 @@
 			<!-- The bottom panel overlays this stage, so its height never moves the table; the piles sit
 			     at a set distance from the top and the room below them is the panel's to grow into. -->
 			<div class="relative min-h-0 flex-1">
-				<!-- The table: the piles, the active suit and the last move. A Round's outcome rises over
-			     the piles, which stay in view beneath it. -->
 				<div
 					class="flex h-full flex-col items-center gap-3 overflow-y-auto px-3 pt-[clamp(0.5rem,4svh,3rem)] short:gap-2 max-lg:short:pt-0 lg:short:pt-1"
 					bind:this={tableArea}
@@ -586,7 +574,6 @@
 						</div>
 						{#if result}
 							{@const winnerSeat = winner && seatOf(game, winner)}
-							<!-- A compact card over the lower half of the piles; their top cards stay in view. -->
 							<div class="absolute -inset-x-6 -bottom-2 z-10 flex justify-center" transition:appear>
 								<div
 									class="flex w-max max-w-[calc(100vw-2rem)] shrink-0 items-center gap-3 rounded-2xl border bg-background/90 p-3 shadow-xl backdrop-blur-sm"
@@ -600,7 +587,6 @@
 											/>
 										</div>
 									{/if}
-									<!-- Sized to its text but never wider than the screen; long usernames break anywhere. -->
 									<div class="flex min-w-0 flex-col items-start gap-1">
 										{#if winnerSeat}<p class="font-semibold text-balance wrap-anywhere">
 												{winnerSeat.id === game.viewerSeatId
@@ -643,7 +629,6 @@
 					<TableControls {game} {table} banner readOnly={offline.readOnly} />
 				</div>
 
-				<!-- The bottom panel: status, hand and moves within thumb reach (#58). -->
 				<HandPanel
 					{table}
 					sheet={handShown && !tableColumns.current}
@@ -691,7 +676,6 @@
 							</div>
 						{:else if result}
 							{@const own = result.hands.find((hand) => hand.seatId === game.viewerSeatId)}
-							<!-- Centred and compact: the Round's points, then what happens next. -->
 							<div
 								class="col-start-1 row-start-1 flex flex-col items-center gap-3 text-center"
 								transition:appear
@@ -897,7 +881,6 @@
 		{/if}
 	</div>
 
-	<!-- Desktop: recent moves and the folded rules. -->
 	<aside class="hidden flex-col gap-6 overflow-y-auto border-l p-4 lg:flex">
 		<section class="flex flex-col gap-3">
 			<h2 class="font-semibold">{m.round_recent()}</h2>

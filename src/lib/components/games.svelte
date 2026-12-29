@@ -19,11 +19,9 @@
 	const client = useConvexClient();
 	const offline = useOffline();
 	const games = useQuery(api.games.list, {});
-	// Without a fresh sync the list is the saved one, and nothing can be created.
 	const list = $derived(offline.readOnly ? (offline.saved?.games ?? []) : games.data);
 	const gameId = $derived(page.url.searchParams.get('game') as Id<'games'> | null);
 	const game = useQuery(api.games.view, () => (gameId ? { gameId } : 'skip'));
-	// Without a fresh sync the Game is the saved one; the page shows it only when it is saved.
 	const shown = $derived(offline.readOnly ? offline.savedGame(gameId)?.view : game.data);
 	let name = $state('');
 	let creating = $state(false);
@@ -56,7 +54,6 @@
 	{#if invitationToken}
 		<Invitations token={invitationToken} />
 	{:else if gameId}
-		<!-- The way back sits directly above the Game title so it is always in reach. -->
 		<div class="flex flex-col items-start gap-3">
 			<Button class="min-h-11" variant="outline" href={page.url.pathname}
 				><HugeiconsIcon
@@ -150,7 +147,6 @@
 					{/each}
 				</ul>
 			{:else}
-				<!-- A skeleton of the list, so the page keeps its shape while the Games arrive. -->
 				<div role="status" class="flex flex-col gap-3">
 					<span class="sr-only">{m.games_loading()}</span>
 					{#each [0, 1] as row (row)}

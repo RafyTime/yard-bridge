@@ -1,6 +1,4 @@
 <script lang="ts">
-	// The full Round breakdown: the winner first, then the others by points, short enough not to
-	// scroll on a phone.
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { CrownIcon } from '@hugeicons/core-free-icons';
 	import PlayerAvatar from '#lib/components/player-avatar.svelte';

@@ -21,7 +21,6 @@
 	let offering = $state(false);
 	const viewer = useQuery(api.players.viewer, () => (auth.isAuthenticated ? {} : 'skip'));
 	const offline = useOffline();
-	// A held session without a fresh sync reads the views this browser saved for its account.
 	const savedOnly = $derived(offline.readOnly && offline.account !== null && !offering);
 	// A Game past its lobby fills the screen as the Round table. Games reads the same subscription.
 	const gameId = $derived(
@@ -39,7 +38,6 @@
 		if (openedId) return offline.open(openedId);
 	});
 	const saved = $derived(savedOnly ? offline.savedGame(gameId) : null);
-	// Only the saved Game has a view to read without a connection.
 	const needsConnection = $derived(page.url.searchParams.has('invite') || (!!gameId && !saved));
 	const table = $derived(
 		savedOnly

@@ -38,17 +38,14 @@
 		height = $bindable(0)
 	}: {
 		table: Round;
-		/** Whether the panel is a sheet: on a phone, showing your hand. */
 		sheet: boolean;
 		isTurn: boolean;
 		line: Status;
-		/** Whom the status line is about. */
 		seat: Seat;
 		/** How tall the panel can get before it covers the last move. */
 		room: () => number;
 		/** The action row, on any turn. */
 		moves: () => HTMLElement | undefined;
-		/** Marks a status line that waits on someone. */
 		waiting: Snippet;
 		/** The panel's body, given how open the hand is: 0 when compact, 1 when expanded. */
 		children: Snippet<[number]>;
