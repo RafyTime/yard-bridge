@@ -14,6 +14,7 @@ export type ApplyIssue = UpdateBlocker | 'failed';
 // play blocked, for the explanation.
 const gate = 'yard-bridge:play';
 const labelLock = (blocker: UpdateBlocker) => `yard-bridge:play:${blocker}`;
+const reloadChannelName = 'yard-bridge:update-reload';
 
 // Degraded mode: without Web Locks (only very old browsers, such as Safari before 15.4) or when a
 // hold's lock request fails, other tabs can't see this tab's play. Each tab then protects only
@@ -32,6 +33,9 @@ class Updates {
 	#reloadPending = false;
 	/** The worker that served this page's build. */
 	#controller: ServiceWorker | null = null;
+	/** A waiting worker whose first skipWaiting attempt timed out; a retry recovers by reloading. */
+	#failedWorker: ServiceWorker | null = null;
+	#channel: BroadcastChannel | null = null;
 	/** A newer build has installed and waits for a player to apply it. */
 	ready = $state(false);
 	/** The outcome of the latest manual check, until a build is ready. */
@@ -46,6 +50,13 @@ class Updates {
 		if (!browser || !('serviceWorker' in navigator)) return;
 		const { serviceWorker } = navigator;
 		this.#controller = serviceWorker.controller;
+		if ('BroadcastChannel' in window) {
+			this.#channel = new BroadcastChannel(reloadChannelName);
+			this.#channel.addEventListener('message', () => {
+				this.#reloadPending = true;
+				this.#reloadWhenFree();
+			});
+		}
 		serviceWorker.addEventListener('controllerchange', () => {
 			// A first visit gains a controller without a new build; only a takeover is an update.
 			if (!this.#controller) {
@@ -177,6 +188,7 @@ class Updates {
 
 	/** Resolves once the worker took over, or the attempt failed visibly. */
 	#handOff(worker: ServiceWorker) {
+		if (worker === this.#failedWorker) return this.#recoverTakeover(worker);
 		const { serviceWorker } = navigator;
 		// Resolving releases the gate. After a takeover this never resolves: the reload unloads this
 		// tab and frees it, so play elsewhere waits until those tabs have seen the takeover too.
@@ -191,6 +203,7 @@ class Updates {
 				stopWatching();
 				resolve();
 				if (worker.state === 'activating' || worker.state === 'activated') return;
+				if (worker.state === 'installed') this.#failedWorker = worker;
 				console.error('Update did not take over', worker.state);
 				this.applyIssue = 'failed';
 				this.applying = false;
@@ -204,6 +217,36 @@ class Updates {
 			serviceWorker.addEventListener('controllerchange', stopWatching);
 			worker.postMessage(skipWaitingMessage);
 		});
+	}
+
+	/**
+	 * Recovers when a waiting worker stays wedged in `installed` after `skipWaiting()` (for example
+	 * when Chromium's speculative warm-up restarts the stopping active worker and ignores further
+	 * `skipWaiting()` calls). Unregisters only when the origin is reachable so offline shells stay
+	 * intact, then reloads every open tab into the new build.
+	 */
+	async #recoverTakeover(worker: ServiceWorker) {
+		const controller = new AbortController();
+		const timeout = setTimeout(() => controller.abort(), takeoverTimeout);
+		try {
+			const probe = await fetch(worker.scriptURL, {
+				cache: 'no-store',
+				signal: controller.signal
+			});
+			if (!probe.ok) throw new Error(`Service worker check answered ${probe.status}`);
+			const registration = await this.#registration;
+			await registration?.unregister();
+			clearTimeout(timeout);
+			this.#channel?.postMessage('reload');
+			location.reload();
+			await new Promise<never>(() => {});
+		} catch (error) {
+			console.error('Update recovery failed', error);
+			this.applyIssue = 'failed';
+			this.applying = false;
+		} finally {
+			clearTimeout(timeout);
+		}
 	}
 
 	/**
