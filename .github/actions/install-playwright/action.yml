@@ -1,0 +1,75 @@
+name: Install Playwright browser and system deps
+description: Installs a Playwright browser engine with apt and browser caching, a per-attempt timeout, and one retry.
+
+inputs:
+  browser:
+    description: Playwright browser name (chromium, firefox, or webkit)
+    required: true
+  attempt-timeout-seconds:
+    description: Per-attempt timeout in seconds before aborting and retrying
+    required: false
+    default: '180'
+
+runs:
+  using: composite
+  steps:
+    - name: Detect Ubuntu codename for apt cache key
+      id: os
+      shell: bash
+      run: |
+        . /etc/os-release
+        echo "codename=${VERSION_CODENAME:-unknown}" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Playwright browser and Ubuntu package archives
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cache/ms-playwright
+          ~/.cache/apt-archives
+        key: playwright-${{ runner.os }}-${{ steps.os.outputs.codename }}-${{ runner.arch }}-${{ inputs.browser }}-${{ hashFiles('bun.lock') }}
+        restore-keys: |
+          playwright-${{ runner.os }}-${{ steps.os.outputs.codename }}-${{ runner.arch }}-${{ inputs.browser }}-
+
+    - name: Install ${{ inputs.browser }} browser engine with timeout and retry
+      shell: bash
+      env:
+        BROWSER: ${{ inputs.browser }}
+        ATTEMPT_TIMEOUT: ${{ inputs.attempt-timeout-seconds }}
+      run: |
+        set -euo pipefail
+
+        # Keep downloaded .deb files in /var/cache/apt/archives so cached packages bypass slow Ubuntu mirrors.
+        printf 'APT::Keep-Downloaded-Packages "true";\n' | sudo tee /etc/apt/apt.conf.d/99keep-cache >/dev/null
+        if [ -d "$HOME/.cache/apt-archives" ]; then
+          sudo mkdir -p /var/cache/apt/archives
+          sudo cp -n "$HOME/.cache/apt-archives"/*.deb /var/cache/apt/archives/ 2>/dev/null || true
+        fi
+
+        set +e
+        for attempt in 1 2; do
+          echo "Installing Playwright browser '$BROWSER' with system deps (attempt $attempt/2, timeout ${ATTEMPT_TIMEOUT}s)..."
+          timeout --kill-after=15s "${ATTEMPT_TIMEOUT}s" bunx playwright install "$BROWSER" --with-deps
+          status=$?
+          if [ "$status" -eq 0 ]; then
+            break
+          fi
+          if [ "$attempt" -eq 1 ]; then
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::warning::Playwright install for '$BROWSER' timed out after ${ATTEMPT_TIMEOUT}s on attempt 1; repairing dpkg state and retrying once."
+            else
+              echo "::warning::Playwright install for '$BROWSER' failed (exit $status) on attempt 1; repairing dpkg state and retrying once."
+            fi
+            sudo dpkg --configure -a || true
+          else
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::error::Playwright install for '$BROWSER' timed out after ${ATTEMPT_TIMEOUT}s on both attempts."
+            else
+              echo "::error::Playwright install for '$BROWSER' failed on both attempts (final exit $status)."
+            fi
+            exit "$status"
+          fi
+        done
+        set -e
+
+        mkdir -p "$HOME/.cache/apt-archives"
+        cp -n /var/cache/apt/archives/*.deb "$HOME/.cache/apt-archives/" 2>/dev/null || true
