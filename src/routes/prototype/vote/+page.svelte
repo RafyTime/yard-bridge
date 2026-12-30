@@ -76,7 +76,8 @@
 		phase = 'playing';
 		if (settings?.viewer === 'voted') set('viewer', 'vote');
 		phase = 'playing';
-		if (settings?.scene !== 'youwin') timer = setTimeout(() => (phase = 'result'), 1500);
+		if (settings?.scene !== 'youwin' && settings?.scene !== 'gameyouwin')
+			timer = setTimeout(() => (phase = 'result'), 1500);
 	}
 	function onnext() {
 		if (phase === 'playing') phase = 'result';
@@ -86,8 +87,20 @@
 	const labels = {
 		scene: {
 			title: 'The Round ends with',
-			names: { vote: 'A vote', win: 'Mila’s win', youwin: 'Your win', reset: 'Exactly 200' }
+			names: {
+				vote: 'A vote',
+				win: 'Mila’s win',
+				youwin: 'Your win',
+				reset: 'Exactly 200',
+				gamewin: 'Mila wins the game',
+				gameyouwin: 'You win the game'
+			}
 		},
+		look: {
+			title: 'Behind the sheet',
+			names: { glow: 'Dim and glow', suits: 'Glow and suits', dim: 'Dim', off: 'Nothing' }
+		},
+		opens: { title: 'The sheet opens at', names: { scores: 'Scores', winner: 'Winner only' } },
 		host: { title: 'Host', names: { no: 'Mila', yes: 'You' } },
 		viewer: {
 			title: 'You',
@@ -158,13 +171,23 @@
 	<RoundTable
 		game={mock.game}
 		account={{ signedIn: false, viewer: null, readOnly: false }}
-		mock={{ table: mock.table, panel: settings.panel, bar, onvote, onnext }}
+		mock={{
+			table: mock.table,
+			panel: settings.panel,
+			look: settings.look,
+			opens: settings.opens,
+			bar,
+			onvote,
+			onnext
+		}}
 	/>
 	{#if menu}
 		<div
 			class="fixed inset-x-2 top-14 z-[70] mx-auto flex max-h-[calc(100svh-4.5rem)] max-w-xl flex-col gap-3 overflow-y-auto rounded-xl bg-stone-900 p-3 text-stone-50 shadow-2xl"
 		>
 			{@render choice('scene')}
+			{@render choice('look')}
+			{@render choice('opens')}
 			{#if settings.scene === 'vote'}
 				{@render choice('viewer')}
 				{@render choice('leaving')}

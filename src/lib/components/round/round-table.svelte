@@ -5,6 +5,7 @@
 	// animates the same way (see `round/motion.ts`), and the Round end stays on the table.
 	import { tick, untrack, type ComponentProps } from 'svelte';
 	import { flip } from 'svelte/animate';
+	import { fade } from 'svelte/transition';
 	import { page } from '$app/state';
 	import { useConvexClient, useQuery } from 'convex-svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
@@ -199,7 +200,15 @@
 	let panelHeight = $state(0);
 	let panelReserve = $state(0);
 	// PROTOTYPE (#110): the sheet repeats the scores beside each Seat, so those show only below it.
-	let resultLowest = $state(false);
+	let resultPosition = $state(1);
+	const adrift = [
+		{ suit: 'hearts', left: 7, delay: 0 },
+		{ suit: 'spades', left: 88, delay: -3 },
+		{ suit: 'clubs', left: 20, delay: -7 },
+		{ suit: 'diamonds', left: 76, delay: -9 },
+		{ suit: 'spades', left: 12, delay: -12 },
+		{ suit: 'hearts', left: 93, delay: -13 }
+	] as const;
 	// The action row on your turn and on others'. Each keeps its own binding, since a row that comes
 	// back before it has faded out isn't bound again.
 	let ownMoves: HTMLElement | undefined = $state();
@@ -389,7 +398,7 @@
 		{#if data}<TableControls {game} table={data} readOnly={offline.readOnly} />{/if}
 	</aside>
 
-	<div class="flex min-h-0 min-w-0 flex-1 flex-col">
+	<div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
 		<header class="relative flex items-center gap-1 px-2 pt-2">
 			<!-- PROTOTYPE (#110): the bar lies over the header, which keeps its real height beneath. -->
 			{#if mock}<div class="absolute inset-x-0 top-0 z-20 px-2 pt-2">{@render mock.bar()}</div>{/if}
@@ -431,7 +440,7 @@
 			<!-- The result shows once the final move has landed (see `land`). -->
 			{@const result = holdingResult ? null : table.result}
 			{@const winner = result && winnerOf(result)}
-			{@const inSheet = mock?.panel === 'sheet' && !!result && game.status === 'active'}
+			{@const inSheet = mock?.panel === 'sheet' && !!result && game.status !== 'abandoned'}
 			{@const isTurn = table.currentSeatId === game.viewerSeatId && !table.result}
 			{@const plays = table.seats.some((seat) => seat.seatId === game.viewerSeatId)}
 			{@const line = status ?? statusOf(game, table, { chosen, jackSuit })}
@@ -497,7 +506,7 @@
 								<p
 									class={cn(
 										'text-xs tabular-nums transition-opacity duration-200',
-										inSheet && !resultLowest && 'opacity-0'
+										inSheet && resultPosition >= 0.5 && 'opacity-0'
 									)}
 									in:appear
 								>
@@ -530,6 +539,27 @@
 				{/each}
 			</ul>
 
+			<!-- PROTOTYPE (#110): the lights go down on a finished table, more as the sheet comes up. The
+			     table stays in reach beneath, and the top fades out so no edge shows at the status bar. -->
+			{#if inSheet && mock && mock.look !== 'off'}
+				<div
+					class="pointer-events-none absolute inset-0 z-[5] overflow-hidden"
+					aria-hidden="true"
+					in:fade={{ duration: still() ? 0 : 600 }}
+					out:fade={{ duration: still() ? 0 : 200 }}
+				>
+					<div
+						class="absolute inset-0 bg-linear-to-b from-transparent via-black/30 via-45% to-black/50 dark:via-black/60 dark:to-black/80"
+						style:opacity={0.45 + 0.275 * Math.min(2, resultPosition)}
+					></div>
+					{#if mock.look === 'suits'}{#each adrift as { suit, left, delay } (left)}<span
+								class={cn('adrift absolute bottom-1/3', suitTint(suit))}
+								style:left="{left}%"
+								style:animation-delay="{delay}s"><SuitIcon {suit} class="size-5" /></span
+							>{/each}{/if}
+				</div>
+			{/if}
+
 			<!-- The bottom panel overlays this stage, so its height never moves the table; the piles sit
 			     at a set distance from the top and the room below them is the panel's to grow into. -->
 			<div class="relative min-h-0 flex-1">
@@ -542,7 +572,8 @@
 						<div
 							class={cn(
 								'flex items-center gap-8 transition-opacity duration-200 motion-reduce:transition-none',
-								result && !inSheet && 'opacity-50'
+								result && !inSheet && 'opacity-50',
+								inSheet && mock?.look !== 'off' && 'saturate-50'
 							)}
 						>
 							<div class="flex flex-col items-center gap-1">
@@ -674,7 +705,9 @@
 							panelHeight = height;
 							panelReserve = 0;
 						}}
-						onlevel={(level) => (resultLowest = level === 'lowest')}
+						onposition={(position) => (resultPosition = position)}
+						look={mock?.look ?? 'off'}
+						opens={mock?.opens ?? 'scores'}
 					/>
 				{:else}<HandPanel
 						{table}
@@ -993,3 +1026,26 @@
 	{@render sheet('menu', m.round_menu(), menuBody)}
 	{@render sheet('breakdown', m.round_breakdown_title({ number: table.number }), breakdownBody)}
 {/if}
+
+<style>
+	/* PROTOTYPE (#110) */
+	.adrift {
+		opacity: 0;
+		animation: adrift 16s linear infinite;
+	}
+	@keyframes adrift {
+		20%,
+		60% {
+			opacity: 0.35;
+		}
+		100% {
+			opacity: 0;
+			transform: translateY(-60svh) rotate(50deg);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.adrift {
+			animation: none;
+		}
+	}
+</style>

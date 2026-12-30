@@ -12,9 +12,14 @@
 		sheet: '5 · Result in the sheet'
 	} as const;
 	export type Panel = keyof typeof panels;
+	/** How the sheet stands out from a table that is done, and which height it opens at. */
+	export type Look = 'glow' | 'suits' | 'dim' | 'off';
+	export type Opens = 'scores' | 'winner';
 	export type VoteMock = {
 		table: Round;
 		panel: Panel;
+		look: Look;
+		opens: Opens;
 		bar: Snippet;
 		onvote: (choice: boolean) => void;
 		onnext: () => void;
