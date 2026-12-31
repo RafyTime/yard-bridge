@@ -180,7 +180,7 @@ test('a Game that finishes under a finger pulling the sheet down still shows its
 	await expect(ranking.locator(':scope > li').first()).toBeInViewport({ ratio: 1 });
 });
 
-test('the result rises from where the hand was', async ({ page, backend }) => {
+test('the result rises into place when the Round ends', async ({ page, backend }) => {
 	test.slow();
 	// Notes where the sheet's top edge is in every frame, from before it is there.
 	await page.addInitScript(() => {

@@ -3,17 +3,17 @@ import { expect, type Locator, type Page } from '@playwright/test';
 export const sheetHeight = async (sheet: Locator) =>
 	Math.round((await sheet.boundingBox())!.height);
 
-/** The sheet's height once it has stopped moving. */
+/** The sheet's height once it has stopped moving, whether it was growing or rising into place. */
 export async function restingSheetHeight(sheet: Locator) {
-	let height = -1;
+	let last = { y: NaN, height: NaN };
 	await expect
 		.poll(async () => {
-			const before = height;
-			height = await sheetHeight(sheet);
-			return height === before;
+			const before = last;
+			last = (await sheet.boundingBox())!;
+			return last.y === before.y && last.height === before.height;
 		})
 		.toBe(true);
-	return height;
+	return Math.round(last.height);
 }
 
 /** Drags from the top of `target`. Events carry their own times, so a flick is one however slow the
