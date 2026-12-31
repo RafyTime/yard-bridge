@@ -1,7 +1,8 @@
-// Builds the Games and Rounds that the result tests describe. Rafy is the viewer.
+// Builds the Games and Rounds that the result tests describe. Rafy is the viewer. Convex brands its
+// ids, so made-up ones need an assertion.
 import type { Card } from '../../convex/cards';
 import { defaultRules } from '../../convex/rules';
-import type { Game, Result, Round, SeatId } from './copy';
+import type { Game, Result, Round, SeatId } from '#lib/round/copy.js';
 
 export type Hand = Result['hands'][number];
 type Seat = Game['seats'][number];

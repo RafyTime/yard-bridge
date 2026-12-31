@@ -13,7 +13,7 @@
 	import { compactHand, fullHandHeight, layoutHand } from '../../round/hand-layout';
 	import { appear, still, swap } from '../../round/motion';
 	import { Sheet } from '#lib/round/sheet.svelte.js';
-	import { automaticLevel, type Level } from '../../round/sheet-levels';
+	import { automaticLevel, type Level } from '#lib/round/sheet-levels.js';
 
 	let {
 		table,
@@ -240,7 +240,7 @@
 	</div>
 
 	<!-- The gutters keep focus rings and scrolled cards clear of the clip. Between moves of the sheet
-	     the height eases, such as when the result replaces the hand. -->
+	     the height eases, such as when a Jack's suits appear. -->
 	<div
 		class={cn(
 			'-mx-4 -mb-1 shrink-0 overflow-hidden px-4 py-1',

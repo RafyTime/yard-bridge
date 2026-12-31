@@ -47,6 +47,7 @@
 		type Status
 	} from '../../round/copy';
 	import { appear, deal, departed, fly, reflow, sink, still, swap } from '../../round/motion';
+	import { outcomeOf } from '#lib/round/result.js';
 	import HandPanel from './hand-panel.svelte';
 	import PlayingCard from './playing-card.svelte';
 	import ResultSheet from './result-sheet.svelte';
@@ -84,7 +85,10 @@
 	}
 
 	let moving = $state(false);
-	let moveError = $state(false);
+	// The last move that didn't go through. It shows where it was made, and only during its Round.
+	let failed = $state<{ roundId: Round['id']; kind: Command['kind'] } | null>(null);
+	const failure = $derived(failed && failed.roundId === data?.id ? failed.kind : null);
+	const resultFailure = $derived(failure === 'vote' || failure === 'next');
 	const frozen = $derived(moving || offline.readOnly);
 	type Command =
 		| { kind: 'play'; suit?: Suit }
@@ -100,7 +104,7 @@
 	async function move(table: Round, command: Command) {
 		if (frozen) return;
 		moving = true;
-		moveError = false;
+		failed = null;
 		const interrupted = offline.watchInterruption();
 		const turn = { roundId: table.id, expectedVersion: table.version };
 		try {
@@ -139,7 +143,7 @@
 				return;
 			}
 			console.error(`Round ${command.kind} failed`, failure);
-			moveError = true;
+			failed = { roundId: table.id, kind: command.kind };
 		} finally {
 			moving = false;
 		}
@@ -407,6 +411,7 @@
 			<!-- The result shows once the final move has landed (see `land`). -->
 			{@const result = holdingResult ? null : table.result}
 			{@const winner = result && winnerOf(result)}
+			{@const outcome = result && outcomeOf(game, table, result)}
 			{@const isTurn = table.currentSeatId === game.viewerSeatId && !table.result}
 			{@const plays = table.seats.some((seat) => seat.seatId === game.viewerSeatId)}
 			{@const line = status ?? statusOf(game, table, { chosen, jackSuit })}
@@ -514,6 +519,9 @@
 					</li>
 				{/each}
 			</ul>
+
+			<!-- Always there, so screen readers announce the outcome when it comes. -->
+			<p class="sr-only" role="status">{outcome ? `${outcome.title} ${outcome.detail}` : ''}</p>
 
 			<!-- The lights go down on a finished table, more as the sheet comes up. Only for show: the table
 			     stays in reach beneath, and the shade fades out toward the top of the screen. -->
@@ -638,7 +646,7 @@
 							back={page.url.pathname}
 							{moving}
 							readOnly={offline.readOnly}
-							failed={moveError}
+							failed={resultFailure && game.status === 'active'}
 							onvote={(choice) => move(table, { kind: 'vote', continue: choice })}
 							onnext={() => move(table, { kind: 'next' })}
 							onreserve={(height) => (panelReserve = height)}
@@ -803,7 +811,11 @@
 							{/if}
 						{/snippet}
 						{#snippet footer()}
-							{#if moveError}<p role="alert" class="text-sm text-destructive" transition:appear>
+							{#if failure && !resultFailure}<p
+									role="alert"
+									class="text-sm text-destructive"
+									transition:appear
+								>
 									{m.round_move_error()}
 								</p>{/if}
 						{/snippet}

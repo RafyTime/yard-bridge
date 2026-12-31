@@ -1,7 +1,7 @@
 // What the result sheet (#110) shows once a Round or its Game has ended: who it celebrates, every
 // Seat's standing, and how far each score is toward the Score cutoff.
 import * as m from '#lib/paraglide/messages.js';
-import { list, seatOf, type Game, type Result, type Round, type Seat } from './copy';
+import { list, seatOf, type Game, type Result, type Round, type Seat } from '#lib/round/copy.js';
 
 type Outcome = {
 	/** Null when nobody won, or when players share the win. */

@@ -324,7 +324,6 @@
 	"round_event_leave": "{name} left the game.",
 	"round_event_abandon": "{name} cast the last vote to abandon the game.",
 	"round_event_recycled": "The played pile was shuffled into the draw pile.",
-	"round_over": "Round {number} is over.",
 	"round_wins": "{name} wins round {number}",
 	"round_wins_you": "You win round {number}",
 	"round_result_bridge": "{name} declared Bridge.",

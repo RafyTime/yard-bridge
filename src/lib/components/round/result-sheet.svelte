@@ -2,7 +2,7 @@
 	// How a Round or its Game ended (#110), in the bottom sheet that held the hand. The lowest height
 	// names the winner, compact adds the scores, and expanded adds everyone's cards. What comes next
 	// stays pinned below them at every height. Desktop shows it all, without dragging.
-	import { tick, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
 	import { Tween } from 'svelte/motion';
@@ -19,21 +19,14 @@
 	import { cardPoints } from '../../../convex/roundScoring';
 	import {
 		cardLabel,
-		list,
-		seatOf,
 		signedPoints,
 		type Game,
 		type Result,
 		type Round
-	} from '../../round/copy';
-	import { reflow, still, swap } from '../../round/motion';
-	import {
-		outcomeOf,
-		progressOf,
-		questionOf,
-		standingsOf,
-		type Standing
-	} from '../../round/result';
+	} from '#lib/round/copy.js';
+	import { reflow, still, swap } from '#lib/round/motion.js';
+	import { outcomeOf, progressOf, standingsOf, type Standing } from '#lib/round/result.js';
+	import ContinueVote from './continue-vote.svelte';
 	import SuitIcon, { suitColor, suitTint } from './suit-icon.svelte';
 
 	let {
@@ -78,29 +71,6 @@
 	const final = $derived(game.status === 'finished');
 	const scored = $derived(result.ending.kind !== 'stopped');
 	const decision = $derived(game.status === 'active' ? table.decision : null);
-	const canVote = $derived(
-		!!decision?.remaining.includes(game.viewerSeatId) && !decision.votes.includes(game.viewerSeatId)
-	);
-	const waitingFor = $derived(
-		list(
-			(decision?.remaining ?? [])
-				.filter((id) => !decision?.votes.includes(id))
-				.map((id) => seatOf(game, id).username)
-		)
-	);
-
-	// Ending the Game is confirmed in place, since one tap would end it for everyone.
-	let asked = $state(false);
-	const confirming = $derived(asked && canVote);
-	let endButton: HTMLElement | null = $state(null);
-	let backButton: HTMLElement | null = $state(null);
-	const confirmId = $props.id();
-	async function ask(next: boolean) {
-		asked = next;
-		await tick();
-		(next ? backButton : endButton)?.focus({ preventScroll: true });
-	}
-
 	// Scores count up and their bars grow together, once the sheet has risen.
 	const count = new Tween(still() ? 1 : 0, { duration: 900, delay: 300, easing: cubicOut });
 	void count.set(1);
@@ -135,11 +105,12 @@
 	const listHeight = $derived(compact + (expanded - compact) * open);
 	$effect(() => onreserve(head + compact + foot));
 	$effect(() => onposition(position));
-	// The final ranking is worth seeing, so it raises a sheet left at its lowest.
+	// The final ranking is worth seeing, so it raises a sheet left, or being dragged, to its lowest.
 	$effect(() => {
 		if (final)
 			untrack(() => {
-				if (drawer.level === 'lowest') drawer.settle('compact');
+				if (drawer.dragging) drawer.raise('compact');
+				else if (drawer.level === 'lowest') drawer.settle('compact');
 			});
 	});
 
@@ -153,7 +124,8 @@
 		return null;
 	}
 
-	/** Starts with its top edge where the hand panel's was. */
+	/** Starts with its top edge where the hand panel's was. Global, since the sheet comes with the
+	 * block around it. */
 	function rise(node: Element) {
 		// Deferred until the sheet has its measured height.
 		return (): TransitionConfig => {
@@ -174,16 +146,13 @@
 		}))
 	);
 	const action = 'min-h-12 text-base short:min-h-11';
-	// As tall as the buttons it stands in for, so voting moves nothing.
-	const message =
-		'flex h-12 items-center justify-center rounded-2xl bg-muted px-3 text-center text-sm leading-5 short:h-11';
 </script>
 
 <div
 	class="pointer-events-none absolute inset-0 z-10 mx-auto flex max-w-xl items-end lg:bottom-4"
 	bind:clientHeight={stage}
 >
-	<div class="relative w-full" in:rise>
+	<div class="relative w-full" in:rise|global>
 		<div
 			class={cn(
 				'glow absolute inset-x-2 -top-3 h-14 rounded-[50%] blur-xl transition-colors duration-700',
@@ -234,7 +203,7 @@
 								</div>
 							</div>{/key}
 					{/if}
-					<div class="grid min-w-0 flex-1" role="status">
+					<div class="grid min-w-0 flex-1">
 						{#key outcome.title}<div
 								class="col-start-1 row-start-1 min-w-0 self-center"
 								in:swap
@@ -450,64 +419,9 @@
 				class="flex flex-col gap-2.5 border-t px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
 				bind:offsetHeight={foot}
 			>
-				{#if decision}
-					<!-- Both texts keep their room, so asking to confirm moves nothing either. -->
-					<div class="grid">
-						{#each [{ asks: false, title: questionOf(game, result), detail: m.round_decision_rule() }, { asks: true, title: m.round_decision_confirm(), detail: m.round_decision_confirm_hint() }] as text (text.asks)}
-							<div
-								id={text.asks ? confirmId : undefined}
-								class={cn(
-									'col-start-1 row-start-1 transition-opacity duration-200',
-									text.asks !== confirming && 'invisible opacity-0'
-								)}
-							>
-								<p class="leading-5 font-semibold text-balance wrap-anywhere">{text.title}</p>
-								<p class="text-sm leading-5 text-muted-foreground">{text.detail}</p>
-							</div>
-						{/each}
-					</div>
-				{/if}
 				{#if failed}<p role="alert" class="text-sm text-destructive">{m.round_move_error()}</p>{/if}
 				{#if decision}
-					{#if confirming}
-						<div class="flex gap-2">
-							<!-- The way back sits where "End the game" was, so a double tap ends nothing. -->
-							<Button
-								variant="destructive"
-								class={cn(action, 'flex-1 px-2')}
-								disabled={moving || readOnly}
-								onclick={() => onvote(false)}
-								>{moving ? m.auth_working() : m.round_decision_confirm_end()}</Button
-							>
-							<Button
-								bind:ref={backButton}
-								variant="outline"
-								class={cn(action, 'flex-1 px-2')}
-								disabled={moving}
-								aria-describedby={confirmId}
-								onclick={() => ask(false)}>{m.round_cancel_back()}</Button
-							>
-						</div>
-					{:else if canVote}
-						<div class="flex gap-2">
-							<Button
-								class={cn(action, 'flex-1 px-2')}
-								disabled={moving || readOnly}
-								onclick={() => onvote(true)}
-								>{moving ? m.auth_working() : m.round_decision_continue()}</Button
-							>
-							<Button
-								bind:ref={endButton}
-								variant="outline"
-								class="min-h-12 px-3 short:min-h-11"
-								disabled={moving || readOnly}
-								onclick={() => ask(true)}>{m.round_decision_end()}</Button
-							>
-						</div>
-					{:else}<p role="status" class={message}>
-							<span class="line-clamp-2 wrap-anywhere">{m.round_waiting({ name: waitingFor })}</span
-							>
-						</p>{/if}
+					<ContinueVote {game} {result} {decision} {moving} {readOnly} {onvote} />
 				{:else if game.status !== 'active'}
 					<Button variant="outline" class={cn(action, 'w-full')} href={back}
 						>{m.games_back()}</Button
@@ -516,7 +430,10 @@
 					<Button class={cn(action, 'w-full')} disabled={moving || readOnly} onclick={onnext}
 						>{moving ? m.auth_working() : m.round_next()}</Button
 					>
-				{:else}<p role="status" class={cn(message, 'text-balance text-muted-foreground')}>
+				{:else}<p
+						role="status"
+						class="flex h-12 items-center justify-center rounded-2xl bg-muted px-3 text-center text-sm leading-5 text-balance text-muted-foreground short:h-11"
+					>
 						{m.round_next_waiting()}
 					</p>{/if}
 			</div>

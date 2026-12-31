@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { outcomeOf, progressOf, standingsOf } from './result';
-import { game, hand, id, result, round, seat, type Hand } from './result.fixtures';
+import { outcomeOf, progressOf, standingsOf } from '#lib/round/result.js';
+import { game, hand, id, result, round, seat, type Hand } from '#lib/round/result.fixtures.js';
 
 describe('standingsOf', () => {
 	const milaWon = { kind: 'emptyHand', seatId: id('Mila') } as const;

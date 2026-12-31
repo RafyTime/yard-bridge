@@ -328,7 +328,6 @@
 	"round_event_leave": "{name}: гру покинуто.",
 	"round_event_abandon": "{name}: останній голос за відмову від гри.",
 	"round_event_recycled": "Зіграні карти перемішано й повернуто в колоду.",
-	"round_over": "Раунд {number} завершено.",
 	"round_wins": "{name} перемагає в раунді {number}",
 	"round_wins_you": "Ви перемагаєте в раунді {number}",
 	"round_result_bridge": "{name}: оголошено «Бридж».",

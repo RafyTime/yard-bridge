@@ -123,8 +123,11 @@ describe('the vote to continue', () => {
 		const onvote = vi.fn();
 		await show(vote({ onvote }));
 		const before = await height();
+		const place = button('End the game').element().getBoundingClientRect();
 		await button('End the game').click();
 		await expect.element(page.getByText('End the game for everyone?')).toBeVisible();
+		// The same place, so a double tap on either never reaches a button that votes.
+		expect(button('Back').element().getBoundingClientRect()).toEqual(place);
 		expect(await height()).toBe(before);
 		await expect.element(button('Back')).toHaveFocus();
 		await button('Back').click();
@@ -185,7 +188,7 @@ it('the arrow opens everyone’s cards by keyboard, with the vote still in reach
 	await height();
 	const card = page.getByText('K of hearts: 10', { exact: true });
 	expect(card.element().closest('[inert]')).not.toBeNull();
-	(button('Show everyone’s cards').element() as HTMLElement).focus();
+	button('Show everyone’s cards').element().focus();
 	await userEvent.keyboard('{Enter}');
 	await expect.element(button('Show scores')).toHaveFocus();
 	await expect.poll(() => card.element().closest('[inert]')).toBeNull();

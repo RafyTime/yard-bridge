@@ -48,6 +48,7 @@ async function openVote(page: Page, backend: Backend, { long = false } = {}) {
 	return gameURL;
 }
 
+const headerOf = (page: Page) => resultSheet(page).getByText('Mila wins round 1', { exact: true });
 const continueButton = (page: Page) =>
 	page.getByRole('button', { name: 'Continue playing', exact: true });
 
@@ -62,7 +63,7 @@ test('a player checks everyone’s cards, then votes, at every height of the she
 	const seatScore = page
 		.getByRole('list', { name: 'Players', exact: true })
 		.getByText('→ 60', { exact: true });
-	const header = sheet.getByRole('status').first();
+	const header = headerOf(page);
 	const drag = async (by: number, options?: { slow?: boolean }) => {
 		await dragFrom(page, header, by, options);
 		return restingSheetHeight(sheet);
@@ -132,7 +133,7 @@ test('ending the Game takes a confirmation, and the open sheet becomes the final
 	expect(backend.mutationCalls('rounds:vote')).toBe(0);
 
 	// From the lowest height too, and the ranking raises the sheet.
-	await dragFrom(page, sheet.getByRole('status').first(), 60);
+	await dragFrom(page, headerOf(page), 60);
 	await expect(page.getByRole('button', { name: 'Show scores', exact: true })).toBeVisible();
 	await end.click();
 	await page.getByRole('button', { name: 'Yes, end it', exact: true }).click();
@@ -150,6 +151,52 @@ test('ending the Game takes a confirmation, and the open sheet becomes the final
 	await expect(sheet.getByRole('link', { name: 'Your games', exact: true })).toBeInViewport({
 		ratio: 1
 	});
+});
+
+test('a Game that finishes under a finger pulling the sheet down still shows its ranking', async ({
+	page,
+	backend
+}) => {
+	test.slow();
+	await openVote(page, backend);
+	const sheet = resultSheet(page);
+	const scores = await restingSheetHeight(sheet);
+	const held = (await headerOf(page).boundingBox())!;
+	await page.mouse.move(held.x + 20, held.y + 5);
+	await page.mouse.down();
+	await page.mouse.move(held.x + 20, held.y + 400);
+	expect(await restingSheetHeight(sheet)).toBeLessThan(scores);
+	await backend.edit(async (ctx) => {
+		const round = (await ctx.db.query('rounds').first())!;
+		await ctx.db.patch('rounds', round._id, {
+			version: round.version + 1,
+			continueVotes: undefined
+		});
+		await ctx.db.patch('games', round.gameId, { status: 'finished' });
+	});
+	await expect(sheet.getByText('Mila wins the game', { exact: true })).toBeVisible();
+	await page.mouse.up();
+	const ranking = sheet.getByRole('list', { name: 'Final ranking', exact: true });
+	await expect(ranking.locator(':scope > li').first()).toBeInViewport({ ratio: 1 });
+});
+
+test('the result rises from where the hand was', async ({ page, backend }) => {
+	test.slow();
+	// Notes where the sheet's top edge is in every frame, from before it is there.
+	await page.addInitScript(() => {
+		const tops = new Set<number>();
+		Object.assign(window, { tops });
+		requestAnimationFrame(function note() {
+			const sheet = document.querySelector('section[aria-label$=" result"]');
+			if (sheet) tops.add(Math.round(sheet.getBoundingClientRect().top));
+			requestAnimationFrame(note);
+		});
+	});
+	await openVote(page, backend);
+	await restingSheetHeight(resultSheet(page));
+	const tops = await page.evaluate(() => [...(window as Window & { tops?: Set<number> }).tops!]);
+	expect(tops.length).toBeGreaterThan(2);
+	expect(tops[0]).toBeGreaterThan(tops.at(-1)!);
 });
 
 test('the vote and every score fit the smallest phone with the longest names', async ({
@@ -214,7 +261,7 @@ test('desktop shows the whole result without a sheet to drag', async ({ page, ba
 		0
 	);
 	const height = await restingSheetHeight(sheet);
-	await sheet.getByRole('status').first().click();
+	await headerOf(page).click();
 	expect(await restingSheetHeight(sheet)).toBe(height);
 	await expect(continueButton(page)).toBeInViewport({ ratio: 1 });
 });

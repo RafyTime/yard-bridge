@@ -3,8 +3,8 @@
 // automatic changes look the same.
 import { cubicOut } from 'svelte/easing';
 import { Tween } from 'svelte/motion';
-import { still } from './motion';
-import { positionOf, startDrag, tapLevel, type Level } from './sheet-levels';
+import { still } from '#lib/round/motion.js';
+import { positionOf, startDrag, tapLevel, type Level } from '#lib/round/sheet-levels.js';
 
 export class Sheet {
 	level = $state<Level>('compact');
