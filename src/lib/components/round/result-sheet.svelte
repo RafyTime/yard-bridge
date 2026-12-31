@@ -17,13 +17,7 @@
 	import { Sheet } from '#lib/round/sheet.svelte.js';
 	import { cardKey } from '../../../convex/cards';
 	import { cardPoints } from '../../../convex/roundScoring';
-	import {
-		cardLabel,
-		signedPoints,
-		type Game,
-		type Result,
-		type Round
-	} from '#lib/round/copy.js';
+	import { cardLabel, signedPoints, type Game, type Result, type Round } from '#lib/round/copy.js';
 	import { reflow, still, swap } from '#lib/round/motion.js';
 	import { outcomeOf, progressOf, standingsOf, type Standing } from '#lib/round/result.js';
 	import ContinueVote from './continue-vote.svelte';
