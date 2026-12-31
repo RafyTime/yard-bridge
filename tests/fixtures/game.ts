@@ -72,6 +72,10 @@ export const roundStatus = (page: Page) =>
 		.getByRole('status')
 		.first();
 
+// The sheet that takes the hand's place once a Round or the Game has ended.
+export const resultSheet = (page: Page) =>
+	page.getByRole('region', { name: /^(Round \d+ result|Final ranking)$/ });
+
 // Deals `deck` with Rafy as the starter.
 export async function startRound(page: Page, backend: Backend, deck: Card[]) {
 	backend.scriptNextRound([...shuffleValues(orderedDeck, deck), choice(0, 2)]);

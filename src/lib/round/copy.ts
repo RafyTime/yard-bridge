@@ -11,7 +11,7 @@ export type Round = FunctionReturnType<typeof api.rounds.view>;
 export type RoundEvent = Round['recentMoves'][number];
 export type Seat = Game['seats'][number];
 export type SeatId = Seat['id'];
-type Result = NonNullable<Round['result']>;
+export type Result = NonNullable<Round['result']>;
 
 // Every Seat a Round or its events mention belongs to the Game, so a miss is a bug worth surfacing.
 export function seatOf(game: Game, id: SeatId) {
@@ -22,6 +22,9 @@ export function seatOf(game: Game, id: SeatId) {
 
 export const winnerOf = ({ ending }: Result) =>
 	ending.kind === 'bridge' || ending.kind === 'emptyHand' ? ending.seatId : null;
+
+/** Names as a sentence lists them. */
+export const list = (names: readonly string[]) => new Intl.ListFormat(getLocale()).format(names);
 
 export const signedPoints = (points: number) => (points > 0 ? `+${points}` : String(points));
 
@@ -48,7 +51,7 @@ export function describeEvent(game: Game, { seatId, event }: RoundEvent) {
 		case 'chooseSuit':
 			return m.round_event_choose_suit({ name, suit: suitName(event.suit) });
 		case 'play': {
-			const cards = new Intl.ListFormat(getLocale()).format(event.cards.map(cardLabel));
+			const cards = list(event.cards.map(cardLabel));
 			return event.cards.at(-1)?.rank === 'J'
 				? m.round_event_play_jack({ name, cards, suit: suitName(event.activeSuit) })
 				: m.round_event_play({ name, cards });
@@ -93,33 +96,8 @@ export type Status = {
 
 type Selection = { chosen: readonly Card[]; jackSuit: Suit | null };
 
+/** The status line of a Round in play; `outcomeOf` words its result. */
 export function statusOf(game: Game, table: Round, selection: Selection): Status {
-	const own = (title: string, detail?: string): Status => ({
-		seatId: game.viewerSeatId,
-		title,
-		detail,
-		tone: 'done'
-	});
-	if (game.status === 'finished') return own(m.game_over_title(), m.game_over_hint());
-	if (game.status === 'abandoned') return own(m.game_abandoned_title(), m.game_abandoned_hint());
-	const { result } = table;
-	if (result) {
-		const { ending } = result;
-		if (ending.kind === 'stopped')
-			return own(m.round_result_stopped_title(), m.round_result_stopped());
-		if (ending.kind === 'exhausted')
-			return own(m.round_result_exhausted_title(), m.round_result_exhausted());
-		const name = seatOf(game, ending.seatId).username;
-		const title =
-			ending.seatId === game.viewerSeatId
-				? ending.kind === 'bridge'
-					? m.round_result_bridge_you()
-					: m.round_result_empty_you()
-				: ending.kind === 'bridge'
-					? m.round_result_bridge({ name })
-					: m.round_result_empty({ name });
-		return { ...own(title, m.round_over({ number: table.number })), seatId: ending.seatId };
-	}
 	const status = turnStatus(game, table, selection);
 	// A player out of the Game still follows the table.
 	const viewer = seatOf(game, game.viewerSeatId);

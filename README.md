@@ -15,8 +15,8 @@ be on an earlier build.
 
 <p align="center">
   <img src="docs/screenshots/round-table.png" alt="Active round table showing a player choosing a suit for a Jack" width="240" />
-  <img src="docs/screenshots/round-win.png" alt="Round win screen after declaring Bridge" width="240" />
-  <img src="docs/screenshots/round-breakdown.png" alt="Round scoring breakdown sheet" width="240" />
+  <img src="docs/screenshots/round-result.png" alt="Round result sheet with everyone’s scores and cards, and the vote to continue" width="240" />
+  <img src="docs/screenshots/final-ranking.png" alt="Final ranking sheet after the game ends" width="240" />
 </p>
 
 ## Project map

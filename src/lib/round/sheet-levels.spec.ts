@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { automaticLevel, startDrag, tapLevel, type Level } from './hand-sheet';
+import { automaticLevel, startDrag, tapLevel, type Level } from './sheet-levels';
 
 describe('automaticLevel', () => {
 	it.each<[string, Level, { isTurn: boolean; fits: boolean }, Level]>([

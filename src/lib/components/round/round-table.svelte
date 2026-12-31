@@ -2,9 +2,11 @@
 	// The Round table (#60, approved in #48): opponents across the top, the piles in the middle, and
 	// a bottom panel with the status line, the hand and the moves, in thumb reach on phones (#58).
 	// Desktop adds a players column on the left and a recent-moves column on the right. Every change
-	// animates the same way (see `round/motion.ts`), and the Round end stays on the table.
+	// animates the same way (see `round/motion.ts`), and a Round's result takes the hand's place in
+	// the panel.
 	import { tick, untrack, type ComponentProps } from 'svelte';
 	import { flip } from 'svelte/animate';
+	import { fade } from 'svelte/transition';
 	import { page } from '$app/state';
 	import { useConvexClient, useQuery } from 'convex-svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
@@ -45,9 +47,10 @@
 		type Status
 	} from '../../round/copy';
 	import { appear, deal, departed, fly, reflow, sink, still, swap } from '../../round/motion';
+	import { outcomeOf } from '#lib/round/result.js';
 	import HandPanel from './hand-panel.svelte';
 	import PlayingCard from './playing-card.svelte';
-	import RoundBreakdown from './round-breakdown.svelte';
+	import ResultSheet from './result-sheet.svelte';
 	import RoundHand from './round-hand.svelte';
 	import SuitIcon, { suitTint } from './suit-icon.svelte';
 	import SuitPicker from './suit-picker.svelte';
@@ -82,7 +85,10 @@
 	}
 
 	let moving = $state(false);
-	let moveError = $state(false);
+	// The last move that didn't go through. It shows where it was made, and only during its Round.
+	let failed = $state<{ roundId: Round['id']; kind: Command['kind'] } | null>(null);
+	const failure = $derived(failed && failed.roundId === data?.id ? failed.kind : null);
+	const resultFailure = $derived(failure === 'vote' || failure === 'next');
 	const frozen = $derived(moving || offline.readOnly);
 	type Command =
 		| { kind: 'play'; suit?: Suit }
@@ -98,7 +104,7 @@
 	async function move(table: Round, command: Command) {
 		if (frozen) return;
 		moving = true;
-		moveError = false;
+		failed = null;
 		const interrupted = offline.watchInterruption();
 		const turn = { roundId: table.id, expectedVersion: table.version };
 		try {
@@ -137,7 +143,7 @@
 				return;
 			}
 			console.error(`Round ${command.kind} failed`, failure);
-			moveError = true;
+			failed = { roundId: table.id, kind: command.kind };
 		} finally {
 			moving = false;
 		}
@@ -178,6 +184,9 @@
 	// when expanded, so a scrolled table holds still as the sheet moves.
 	let panelHeight = $state(0);
 	let panelReserve = $state(0);
+	// How far up the result's sheet is. It repeats the scores beside each Seat, which show only once
+	// it is down, and the table dims as it comes up.
+	let resultPosition = $state(1);
 	// The action row on your turn and on others'. Each keeps its own binding, since a row that comes
 	// back before it has faded out isn't bound again.
 	let ownMoves: HTMLElement | undefined = $state();
@@ -284,15 +293,10 @@
 		});
 	});
 
-	let panel = $state<'feed' | 'rules' | 'menu' | 'breakdown' | null>(null);
+	let panel = $state<'feed' | 'rules' | 'menu' | null>(null);
 	$effect(() => {
 		if (game.status !== 'active' && panel === 'menu') panel = null;
 	});
-	const ranking = $derived(
-		game.seats
-			.flatMap(({ rank, ...seat }) => (rank === null ? [] : [{ ...seat, rank }]))
-			.toSorted((a, b) => a.rank - b.rank)
-	);
 </script>
 
 {#snippet dots(className = '')}
@@ -367,7 +371,7 @@
 		{#if data}<TableControls {game} table={data} readOnly={offline.readOnly} />{/if}
 	</aside>
 
-	<div class="flex min-h-0 min-w-0 flex-1 flex-col">
+	<div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
 		<header class="flex items-center gap-1 px-2 pt-2">
 			<Button
 				variant="ghost"
@@ -407,10 +411,10 @@
 			<!-- The result shows once the final move has landed (see `land`). -->
 			{@const result = holdingResult ? null : table.result}
 			{@const winner = result && winnerOf(result)}
+			{@const outcome = result && outcomeOf(game, table, result)}
 			{@const isTurn = table.currentSeatId === game.viewerSeatId && !table.result}
 			{@const plays = table.seats.some((seat) => seat.seatId === game.viewerSeatId)}
 			{@const line = status ?? statusOf(game, table, { chosen, jackSuit })}
-			{@const handShown = plays && !result && (game.status === 'active' || holdingResult)}
 			{@const top = pileTop ?? table.topCard}
 			{@const ready =
 				!!chosen[0] &&
@@ -419,7 +423,10 @@
 			{@const needsSuit = chosen.at(-1)?.rank === 'J'}
 
 			<ul
-				class="flex justify-center gap-4 px-3 pt-2 sm:gap-10 short:pt-1"
+				class={cn(
+					'flex justify-center gap-4 px-3 pt-2 transition-[filter] duration-500 sm:gap-10 short:pt-1',
+					result && 'saturate-50'
+				)}
 				aria-label={m.lobby_players()}
 			>
 				{#each opponents as seat (seat.id)}
@@ -469,12 +476,26 @@
 									{m.round_eliminated_seat()}
 								</p>
 							{:else if scored}
-								<p class="text-xs tabular-nums" in:appear>
+								<p
+									class={cn(
+										'text-xs tabular-nums transition-[opacity,visibility] duration-200',
+										resultPosition >= 0.5 && 'invisible opacity-0'
+									)}
+									in:appear
+								>
 									<span class="sr-only"
-										>{m.round_result_points({ points: scored.points, score: scored.score })}</span
+										>{result?.ending.kind === 'stopped'
+											? m.round_result_score({ score: scored.score })
+											: m.round_result_points({
+													points: scored.points,
+													score: scored.score
+												})}</span
 									><span aria-hidden="true"
-										><span class="font-semibold">{signedPoints(scored.points)}</span>
-										<span class="text-muted-foreground">→ {scored.score}</span></span
+										>{#if result?.ending.kind !== 'stopped'}<span class="font-semibold"
+												>{signedPoints(scored.points)}</span
+											>
+											<span class="text-muted-foreground">→ {scored.score}</span
+											>{:else}{scored.score}{/if}</span
 									>
 								</p>
 							{:else}
@@ -499,19 +520,34 @@
 				{/each}
 			</ul>
 
+			<!-- Always there, so screen readers announce the outcome when it comes. -->
+			<p class="sr-only" role="status">{outcome ? `${outcome.title} ${outcome.detail}` : ''}</p>
+
+			<!-- The lights go down on a finished table, more as the sheet comes up. Only for show: the table
+			     stays in reach beneath, and the shade fades out toward the top of the screen. -->
+			{#if result}
+				<div
+					class="pointer-events-none absolute inset-0 z-[5] bg-linear-to-b from-transparent via-black/30 via-45% to-black/50 dark:via-black/60 dark:to-black/80"
+					style:opacity={0.2 + 0.4 * resultPosition}
+					aria-hidden="true"
+					in:fade={{ duration: still() ? 0 : 600 }}
+				></div>
+			{/if}
+
 			<!-- The bottom panel overlays this stage, so its height never moves the table; the piles sit
 			     at a set distance from the top and the room below them is the panel's to grow into. -->
 			<div class="relative min-h-0 flex-1">
 				<div
 					class="flex h-full flex-col items-center gap-3 overflow-y-auto px-3 pt-[clamp(0.5rem,4svh,3rem)] short:gap-2 max-lg:short:pt-0 lg:short:pt-1"
 					bind:this={tableArea}
-					style:padding-bottom="{Math.max(panelHeight, panelReserve) + 8}px"
+					style:padding-bottom="{(result ? panelReserve : Math.max(panelHeight, panelReserve)) +
+						8}px"
 				>
 					<div class="relative flex flex-col items-center gap-3 short:gap-2">
 						<div
 							class={cn(
-								'flex items-center gap-8 transition-opacity duration-200 motion-reduce:transition-none',
-								result && 'opacity-50'
+								'flex items-center gap-8 transition-[filter] duration-500',
+								result && 'saturate-50'
 							)}
 						>
 							<div class="flex flex-col items-center gap-1">
@@ -572,34 +608,6 @@
 								{/key}
 							{/if}
 						</div>
-						{#if result}
-							{@const winnerSeat = winner && seatOf(game, winner)}
-							<div class="absolute -inset-x-6 -bottom-2 z-10 flex justify-center" transition:appear>
-								<div
-									class="flex w-max max-w-[calc(100vw-2rem)] shrink-0 items-center gap-3 rounded-2xl border bg-background/90 p-3 shadow-xl backdrop-blur-sm"
-								>
-									{#if winnerSeat}
-										<div class="shrink-0 rounded-full p-0.5 ring-[3px] ring-emerald-500">
-											<PlayerAvatar
-												username={winnerSeat.username}
-												avatar={winnerSeat.avatar}
-												class="size-11"
-											/>
-										</div>
-									{/if}
-									<div class="flex min-w-0 flex-col items-start gap-1">
-										{#if winnerSeat}<p class="font-semibold text-balance wrap-anywhere">
-												{winnerSeat.id === game.viewerSeatId
-													? m.round_wins_you({ number: table.number })
-													: m.round_wins({ name: winnerSeat.username, number: table.number })}
-											</p>{/if}
-										<Button variant="outline" class="min-h-11" onclick={() => (panel = 'breakdown')}
-											>{m.round_breakdown()}</Button
-										>
-									</div>
-								</div>
-							</div>
-						{/if}
 					</div>
 					<!-- The last move stays after the Round ends, so phones keep their way to the feed. -->
 					<div class="grid max-w-full place-items-center" bind:this={lastMoveArea}>
@@ -629,254 +637,190 @@
 					<TableControls {game} {table} banner readOnly={offline.readOnly} />
 				</div>
 
-				<HandPanel
-					{table}
-					sheet={handShown && !tableColumns.current}
-					{isTurn}
-					{line}
-					seat={seatOf(game, line.seatId)}
-					room={roomBelowLastMove}
-					moves={() => (isTurn ? ownMoves : otherMoves)}
-					bind:height={panelHeight}
-					onreserve={(height) => (panelReserve = height)}
-				>
-					{#snippet waiting()}{@render dots('pt-1')}{/snippet}
-					{#snippet children(open)}
-						{#if game.status === 'finished' && !holdingResult}
-							<div class="col-start-1 row-start-1 flex flex-col gap-2" transition:appear>
-								<!-- A Game that a removal finished left one player in play, who wins by forfeit. -->
-								{#if table.recentMoves[0]?.event.kind === 'remove' && ranking[0]}<p>
-										{m.game_over_forfeit({ name: ranking[0].username })}
-									</p>{/if}
-								<ol class="flex flex-col gap-2" aria-label={m.game_over_title()}>
-									{#each ranking as seat (seat.id)}
-										<li class="flex items-center gap-3 rounded-xl border p-3">
-											<PlayerAvatar username={seat.username} avatar={seat.avatar} />
-											<p class="flex flex-1 flex-col">
-												<span class="font-semibold"
-													>{m.game_over_rank({
-														rank: seat.rank,
-														name: seat.username,
-														score: seat.score
-													})}{seat.id === game.viewerSeatId ? ` · ${m.invite_you()}` : ''}</span
-												>
-												{#if seat.eliminatedInRound !== null}<span
-														class="text-sm text-muted-foreground"
-														>{m.game_over_eliminated({ round: seat.eliminatedInRound })}</span
-													>{/if}
-											</p>
-										</li>
-									{/each}
-								</ol>
-								{#each game.seats as seat (seat.id)}{#if seat.removedInRound !== null}<p
-											class="text-sm text-muted-foreground"
-										>
-											{m.game_over_removed({ name: seat.username, round: seat.removedInRound })}
-										</p>{/if}{/each}
-							</div>
-						{:else if result}
-							{@const own = result.hands.find((hand) => hand.seatId === game.viewerSeatId)}
-							<div
-								class="col-start-1 row-start-1 flex flex-col items-center gap-3 text-center"
-								transition:appear
-							>
-								{#if own}<p class="flex flex-col items-center">
-										<span class="sr-only"
-											>{m.round_result_points({ points: own.points, score: own.score })}</span
-										><span aria-hidden="true" class="text-4xl font-bold tabular-nums"
-											>{signedPoints(own.points)}</span
-										><span aria-hidden="true" class="text-sm text-muted-foreground tabular-nums"
-											>{m.round_result_score({ score: own.score })}</span
-										>
-									</p>{/if}
-								{#if game.status === 'active'}
-									{@const decision = table.decision}
-									{#if decision}
-										<div class="flex w-full flex-col items-center gap-2">
-											<p class="font-semibold">{m.round_decision_title()}</p>
-											<p class="text-sm">{m.round_decision_prompt()}</p>
-											<p role="status" class="text-sm">
-												{m.round_decision_waiting({
-													voted: decision.votes.length,
-													total: decision.remaining.length
-												})}
-											</p>
-											{#if decision.votes.includes(game.viewerSeatId)}<p class="text-sm">
-													{m.round_decision_voted()}
-												</p>
-											{:else if decision.remaining.includes(game.viewerSeatId)}
-												<div class="flex w-full gap-2">
-													<Button
-														class="min-h-12 flex-1 text-base short:min-h-11"
-														onclick={() => move(table, { kind: 'vote', continue: true })}
+				{#if result}
+					{#key table.id}<ResultSheet
+							{game}
+							{table}
+							{result}
+							from={untrack(() => panelHeight)}
+							back={page.url.pathname}
+							{moving}
+							readOnly={offline.readOnly}
+							failed={resultFailure && game.status === 'active'}
+							onvote={(choice) => move(table, { kind: 'vote', continue: choice })}
+							onnext={() => move(table, { kind: 'next' })}
+							onreserve={(height) => (panelReserve = height)}
+							onposition={(position) => (resultPosition = position)}
+						/>{/key}
+				{:else}
+					<HandPanel
+						{table}
+						sheet={plays && !tableColumns.current}
+						{isTurn}
+						{line}
+						seat={seatOf(game, line.seatId)}
+						room={roomBelowLastMove}
+						moves={() => (isTurn ? ownMoves : otherMoves)}
+						bind:height={panelHeight}
+						onreserve={(height) => (panelReserve = height)}
+					>
+						{#snippet waiting()}{@render dots('pt-1')}{/snippet}
+						{#snippet children(open)}
+							{#if plays}
+								<div
+									class="col-start-1 row-start-1 flex flex-col gap-3 max-lg:short:gap-2"
+									transition:appear
+								>
+									<RoundHand
+										hand={table.hand}
+										{chosen}
+										drawn={table.drawnCard}
+										{isTurn}
+										disabled={frozen}
+										selectable={(card) => canSelect(table, card)}
+										from={() => drawPile}
+										{open}
+										reveal={table.drawnCard ? [table.drawnCard] : table.cancelWith}
+										ontoggle={(card) => toggle(table, card)}
+									/>
+									<!-- The action row keeps its place between turns, so the panel holds its height. -->
+									<div class="grid">
+										{#if isTurn}
+											<div
+												bind:this={ownMoves}
+												class="col-start-1 row-start-1 flex flex-col gap-2 self-start"
+												transition:appear
+											>
+												{#if table.opening.kind === 'choose-suit'}
+													<SuitPicker
+														bind:value={() => jackSuit, (suit) => select(table, [], suit)}
+														label={m.round_pick_suit()}
 														disabled={frozen}
-														>{moving ? m.auth_working() : m.round_decision_continue()}</Button
-													>
-													<Button
-														variant="outline"
-														class="min-h-12 short:min-h-11"
-														onclick={() => move(table, { kind: 'vote', continue: false })}
-														disabled={frozen}>{m.round_decision_end()}</Button
-													>
-												</div>
-											{:else}<p class="text-sm">{m.round_decision_others()}</p>{/if}
-										</div>
-									{:else if game.isHost}
-										<Button
-											class="min-h-12 w-full text-base short:min-h-11"
-											onclick={() => move(table, { kind: 'next' })}
-											disabled={frozen}>{moving ? m.auth_working() : m.round_next()}</Button
-										>
-									{:else}<p class="flex items-center gap-2 text-sm text-muted-foreground">
-											{m.round_next_waiting()}{@render dots('pt-1')}
-										</p>{/if}
-								{/if}
-							</div>
-						{:else if handShown}
-							<div
-								class="col-start-1 row-start-1 flex flex-col gap-3 max-lg:short:gap-2"
-								transition:appear
-							>
-								<RoundHand
-									hand={table.hand}
-									{chosen}
-									drawn={table.drawnCard}
-									{isTurn}
-									disabled={frozen}
-									selectable={(card) => canSelect(table, card)}
-									from={() => drawPile}
-									{open}
-									reveal={table.drawnCard ? [table.drawnCard] : table.cancelWith}
-									ontoggle={(card) => toggle(table, card)}
-								/>
-								<!-- The action row keeps its place between turns, so the panel holds its height. -->
-								<div class="grid">
-									{#if isTurn}
-										<div
-											bind:this={ownMoves}
-											class="col-start-1 row-start-1 flex flex-col gap-2 self-start"
-											transition:appear
-										>
-											{#if table.opening.kind === 'choose-suit'}
-												<SuitPicker
-													bind:value={() => jackSuit, (suit) => select(table, [], suit)}
-													label={m.round_pick_suit()}
-													disabled={frozen}
-												/>
-												<Button
-													class="min-h-12 text-base short:min-h-11"
-													disabled={frozen || !jackSuit}
-													onclick={() =>
-														jackSuit && move(table, { kind: 'chooseSuit', suit: jackSuit })}
-													>{moving ? m.auth_working() : m.round_confirm_suit()}</Button
-												>
-											{:else if table.effect?.targetSeatId === game.viewerSeatId && !table.mustCover}
-												{@const count = table.effect.drawCount}
-												{@const ace = chosen[0]}
-												<!-- Accepting until you choose an Ace in your hand, then cancelling with it (#107). -->
-												<div class="flex gap-2">
-													{#if ace}
-														<Button
-															class="min-h-12 min-w-0 flex-1 gap-1 px-2 text-base short:min-h-11"
-															aria-label={m.round_cancel_with({ card: cardLabel(ace) })}
-															onclick={() => move(table, { kind: 'cancel', card: ace })}
-															disabled={frozen}
-															>{#if moving}{m.auth_working()}{:else}{m.round_cancel_with({
-																	card: ace.rank
-																})}<SuitIcon suit={ace.suit} class="size-4" />{/if}</Button
-														>
-														<Button
-															variant="ghost"
-															class="min-h-12 px-3 text-base short:min-h-11"
-															onclick={() => select(table, [], null)}
-															>{m.round_cancel_back()}</Button
-														>
-													{:else}<Button
-															class="min-h-12 flex-1 text-base short:min-h-11"
-															onclick={() => move(table, { kind: 'accept' })}
-															disabled={frozen}
-															>{moving
-																? m.auth_working()
-																: count
-																	? m.round_effect_accept({ cards: m.round_cards_taken({ count }) })
-																	: m.round_effect_accept_miss()}</Button
-														>{/if}
-												</div>
-											{:else}
-												{#if needsSuit}<div transition:appear>
-														<SuitPicker
-															bind:value={() => jackSuit, (suit) => select(table, chosen, suit)}
-															label={m.round_pick_suit()}
-															disabled={frozen}
-														/>
-													</div>{/if}
-												{#if !table.playable.length && !chosen.length && table.canDraw}
-													<!-- Drawing is the only move, so it takes the main slot. -->
+													/>
 													<Button
 														class="min-h-12 text-base short:min-h-11"
-														onclick={() => move(table, { kind: 'draw' })}
-														disabled={frozen}>{moving ? m.auth_working() : m.round_draw()}</Button
+														disabled={frozen || !jackSuit}
+														onclick={() =>
+															jackSuit && move(table, { kind: 'chooseSuit', suit: jackSuit })}
+														>{moving ? m.auth_working() : m.round_confirm_suit()}</Button
 													>
-												{:else}<div class="flex gap-2">
+												{:else if table.effect?.targetSeatId === game.viewerSeatId && !table.mustCover}
+													{@const count = table.effect.drawCount}
+													{@const ace = chosen[0]}
+													<!-- Accepting until you choose an Ace in your hand, then cancelling with it (#107). -->
+													<div class="flex gap-2">
+														{#if ace}
+															<Button
+																class="min-h-12 min-w-0 flex-1 gap-1 px-2 text-base short:min-h-11"
+																aria-label={m.round_cancel_with({ card: cardLabel(ace) })}
+																onclick={() => move(table, { kind: 'cancel', card: ace })}
+																disabled={frozen}
+																>{#if moving}{m.auth_working()}{:else}{m.round_cancel_with({
+																		card: ace.rank
+																	})}<SuitIcon suit={ace.suit} class="size-4" />{/if}</Button
+															>
+															<Button
+																variant="ghost"
+																class="min-h-12 px-3 text-base short:min-h-11"
+																onclick={() => select(table, [], null)}
+																>{m.round_cancel_back()}</Button
+															>
+														{:else}<Button
+																class="min-h-12 flex-1 text-base short:min-h-11"
+																onclick={() => move(table, { kind: 'accept' })}
+																disabled={frozen}
+																>{moving
+																	? m.auth_working()
+																	: count
+																		? m.round_effect_accept({
+																				cards: m.round_cards_taken({ count })
+																			})
+																		: m.round_effect_accept_miss()}</Button
+															>{/if}
+													</div>
+												{:else}
+													{#if needsSuit}<div transition:appear>
+															<SuitPicker
+																bind:value={() => jackSuit, (suit) => select(table, chosen, suit)}
+																label={m.round_pick_suit()}
+																disabled={frozen}
+															/>
+														</div>{/if}
+													{#if !table.playable.length && !chosen.length && table.canDraw}
+														<!-- Drawing is the only move, so it takes the main slot. -->
 														<Button
-															class="min-h-12 flex-[2] text-base short:min-h-11"
-															disabled={frozen || !ready || (needsSuit && !jackSuit)}
-															onclick={() =>
-																move(table, {
-																	kind: 'play',
-																	suit: needsSuit ? (jackSuit ?? undefined) : undefined
-																})}>{moving ? m.auth_working() : m.round_play()}</Button
+															class="min-h-12 text-base short:min-h-11"
+															onclick={() => move(table, { kind: 'draw' })}
+															disabled={frozen}>{moving ? m.auth_working() : m.round_draw()}</Button
 														>
-														<!-- Clear and Draw trade places in one cell; Draw is never legal mid-selection. -->
-														{#if chosen.length || table.canDraw}<div class="grid flex-1">
-																{#if chosen.length}<div
-																		class="col-start-1 row-start-1 grid"
-																		transition:appear
-																	>
-																		<Button
-																			variant="ghost"
-																			class="min-h-12 short:min-h-11"
-																			onclick={() => select(table, [], null)}
-																			>{m.round_clear_selection()}</Button
+													{:else}<div class="flex gap-2">
+															<Button
+																class="min-h-12 flex-[2] text-base short:min-h-11"
+																disabled={frozen || !ready || (needsSuit && !jackSuit)}
+																onclick={() =>
+																	move(table, {
+																		kind: 'play',
+																		suit: needsSuit ? (jackSuit ?? undefined) : undefined
+																	})}>{moving ? m.auth_working() : m.round_play()}</Button
+															>
+															<!-- Clear and Draw trade places in one cell; Draw is never legal mid-selection. -->
+															{#if chosen.length || table.canDraw}<div class="grid flex-1">
+																	{#if chosen.length}<div
+																			class="col-start-1 row-start-1 grid"
+																			transition:appear
 																		>
-																	</div>
-																{:else}<div class="col-start-1 row-start-1 grid" transition:appear>
-																		<Button
-																			variant="outline"
-																			class="min-h-12 text-base short:min-h-11"
-																			onclick={() => move(table, { kind: 'draw' })}
-																			disabled={frozen}>{m.round_draw()}</Button
+																			<Button
+																				variant="ghost"
+																				class="min-h-12 short:min-h-11"
+																				onclick={() => select(table, [], null)}
+																				>{m.round_clear_selection()}</Button
+																			>
+																		</div>
+																	{:else}<div
+																			class="col-start-1 row-start-1 grid"
+																			transition:appear
 																		>
-																	</div>{/if}
-															</div>{/if}
-													</div>{/if}
-											{/if}
-										</div>
-									{:else}
-										<div
-											bind:this={otherMoves}
-											class="col-start-1 row-start-1 grid"
-											transition:appear
-										>
-											<Button class="min-h-12 text-base short:min-h-11" disabled
-												>{holdingResult
-													? m.round_play()
-													: table.hand.length
-														? m.round_wait_turn()
-														: m.round_out_wait()}</Button
+																			<Button
+																				variant="outline"
+																				class="min-h-12 text-base short:min-h-11"
+																				onclick={() => move(table, { kind: 'draw' })}
+																				disabled={frozen}>{m.round_draw()}</Button
+																			>
+																		</div>{/if}
+																</div>{/if}
+														</div>{/if}
+												{/if}
+											</div>
+										{:else}
+											<div
+												bind:this={otherMoves}
+												class="col-start-1 row-start-1 grid"
+												transition:appear
 											>
-										</div>
-									{/if}
+												<Button class="min-h-12 text-base short:min-h-11" disabled
+													>{holdingResult
+														? m.round_play()
+														: table.hand.length
+															? m.round_wait_turn()
+															: m.round_out_wait()}</Button
+												>
+											</div>
+										{/if}
+									</div>
 								</div>
-							</div>
-						{/if}
-					{/snippet}
-					{#snippet footer()}
-						{#if moveError}<p role="alert" class="text-sm text-destructive" transition:appear>
-								{m.round_move_error()}
-							</p>{/if}
-					{/snippet}
-				</HandPanel>
+							{/if}
+						{/snippet}
+						{#snippet footer()}
+							{#if failure && !resultFailure}<p
+									role="alert"
+									class="text-sm text-destructive"
+									transition:appear
+								>
+									{m.round_move_error()}
+								</p>{/if}
+						{/snippet}
+					</HandPanel>
+				{/if}
 			</div>
 		{/if}
 	</div>
@@ -921,12 +865,7 @@
 	{#snippet feedBody()}{@render feed(table)}{/snippet}
 	{#snippet rulesBody()}<GameRules {game} />{/snippet}
 	{#snippet menuBody()}<TableControls {game} {table} readOnly={offline.readOnly} />{/snippet}
-	{#snippet breakdownBody()}{#if table.result}<RoundBreakdown
-				{game}
-				result={table.result}
-			/>{/if}{/snippet}
 	{@render sheet('feed', m.round_recent(), feedBody)}
 	{@render sheet('rules', m.rules_title(), rulesBody)}
 	{@render sheet('menu', m.round_menu(), menuBody)}
-	{@render sheet('breakdown', m.round_breakdown_title({ number: table.number }), breakdownBody)}
 {/if}

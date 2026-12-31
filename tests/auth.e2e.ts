@@ -11,6 +11,7 @@ import {
 } from './fixtures/controlled-random';
 import {
 	invitationLink,
+	resultSheet,
 	reviewRules,
 	roundStatus,
 	seatGuest,
@@ -1249,12 +1250,12 @@ test('a player who goes out on an effect card sees they are out until it lands',
 
 	await switchAccount(page, backend, gameURL, 'host@example.com');
 	await page.getByRole('button', { name: /^Accept and draw/ }).click();
-	await expect(roundStatus(page)).toHaveText('Mila emptied their hand. Round 1 is over.');
+	await expect(resultSheet(page)).toContainText('Mila emptied their hand.');
 	await switchAccount(page, backend, gameURL, 'guest@example.com');
-	await expect(roundStatus(page)).toHaveText('You emptied your hand. Round 1 is over.');
+	await expect(resultSheet(page)).toContainText('You emptied your hand.');
 });
 
-test('a Bridge ends the round on the table, with the full breakdown in a sheet', async ({
+test('a Bridge ends the round, and its result takes the hand’s place in the sheet', async ({
 	page,
 	backend
 }) => {
@@ -1275,32 +1276,29 @@ test('a Bridge ends the round on the table, with the full breakdown in a sheet',
 		await hand.getByRole('button', { name: `Select 10 of ${suit}`, exact: true }).click();
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	// The winner reads about their own win in the second person.
-	await expect(roundStatus(page)).toHaveText('You declared Bridge. Round 1 is over.');
-	await expect(page.getByText('You win round 1', { exact: true })).toBeVisible();
-	await expect(page.getByText('Waiting for the host to start the next round.')).toBeVisible();
+	const sheet = resultSheet(page);
+	await expect(sheet.getByText('You declared Bridge.', { exact: true })).toBeVisible();
+	await expect(sheet.getByText('You win round 1', { exact: true })).toBeVisible();
+	await expect(sheet.getByText('Waiting for the host to start the next round.')).toBeVisible();
 	await expect(hand).toHaveCount(0);
 	// The outcome rises over the table without moving it.
 	await expect.poll(() => pileTop(page, '10 of spades')).toBe(pile);
-	await page.getByRole('button', { name: 'Full breakdown', exact: true }).click();
-	const breakdown = page.getByRole('dialog', { name: 'Round 1 breakdown', exact: true });
-	const rows = breakdown
-		.getByRole('list', { name: 'Full breakdown', exact: true })
-		.locator(':scope > li');
-	// The winner comes first, then the others by points.
+	// Mila keeps 10 points for the Queen, so Rafy's 70 come second.
+	const rows = sheet.getByRole('list', { name: 'Scores', exact: true }).locator(':scope > li');
 	await expect(rows).toHaveCount(2);
-	await expect(rows.first()).toContainText('Mila · You');
-	await expect(rows.first().getByLabel('Won the round', { exact: true })).toBeVisible();
+	await expect(rows.first()).toContainText('You');
 	await expect(rows.nth(1)).toContainText('Rafy');
-	await expect(breakdown).toBeInViewport({ ratio: 1 });
-	await page.keyboard.press('Escape');
-	// Other players see the winner's name, and the longest allowed one wraps inside the winner
-	// card on a narrow phone.
+	await sheet.getByRole('button', { name: 'Show everyone’s cards', exact: true }).click();
+	await expect(rows.first().getByText('Q of diamonds: 10', { exact: true })).toBeAttached();
+	await expect(sheet).toBeInViewport({ ratio: 1 });
+	// Other players see the winner's name, and the longest allowed one wraps on a narrow phone.
 	await setUsername(page, 'W'.repeat(24));
 	await switchAccount(page, backend, gameURL, 'host@example.com');
 	await page.setViewportSize({ width: 320, height: 640 });
-	await expect(roundStatus(page)).toHaveText(`${'W'.repeat(24)} declared Bridge. Round 1 is over.`);
-	const announcement = page.getByText(`${'W'.repeat(24)} wins round 1`, { exact: true });
-	await expect(announcement).toBeInViewport({ ratio: 1 });
+	await expect(sheet.getByText(`${'W'.repeat(24)} declared Bridge.`)).toBeVisible();
+	await expect(sheet.getByText(`${'W'.repeat(24)} wins round 1`, { exact: true })).toBeInViewport({
+		ratio: 1
+	});
 	expect(await fitsWidth(page)).toBe(true);
 
 	// Desktop keeps players, the table and recent moves in three columns.
@@ -1333,15 +1331,16 @@ test('the Host is warned before removing a player, and the sole remaining player
 	).toBeVisible();
 	await controls.getByRole('button', { name: 'Confirm', exact: true }).click();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
-	await expect(roundStatus(page)).toHaveText('Final ranking The game is over.');
-	await expect(page.getByText('Rafy wins by forfeit.', { exact: true })).toBeVisible();
-	await expect(
-		page.getByText('Mila · removed in round 1, unranked', { exact: true })
-	).toBeVisible();
-	await page.getByRole('button', { name: 'Full breakdown', exact: true }).click();
-	await expect(
-		page.getByRole('dialog', { name: 'Round 1 breakdown', exact: true }).getByRole('listitem')
-	).not.toHaveCount(0);
+	const sheet = resultSheet(page);
+	await expect(sheet.getByText('You win the game!', { exact: true })).toBeVisible();
+	await expect(sheet.getByText('Rafy wins by forfeit.', { exact: true })).toBeVisible();
+	const ranking = sheet.getByRole('list', { name: 'Final ranking', exact: true });
+	await expect(ranking.locator(':scope > li').first()).toContainText('Place 1');
+	await expect(ranking.locator(':scope > li').nth(1)).toContainText(
+		/Mila.*Removed in round 1, unranked/s
+	);
+	await sheet.getByRole('link', { name: 'Your games', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Interrupted table' })).toHaveCount(0);
 });
 
 test('an update waits while any tab has a live Round or an unresolved move', async ({

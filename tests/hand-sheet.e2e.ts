@@ -3,6 +3,7 @@ import { orderedDeck, sameCard, type Card } from '../src/convex/cards';
 import { card, cards, dealDeck } from './fixtures/controlled-random';
 import { roundStatus, seatGuest, startRound } from './fixtures/game';
 import { test, type Backend } from './fixtures/session';
+import { dragFrom, restingSheetHeight, sheetHeight } from './fixtures/sheet';
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -57,19 +58,8 @@ const handleOf = (page: Page) =>
 	page.getByRole('button', { name: /^(Full hand|Усі карти на руці)$/ });
 const arrowOf = (page: Page) =>
 	page.getByRole('button', { name: 'Show your full hand', exact: true });
-const heightOf = async (page: Page) => Math.round((await panelOf(page).boundingBox())!.height);
-/** The panel's height once it has stopped moving. */
-async function restingHeight(page: Page) {
-	let height = -1;
-	await expect
-		.poll(async () => {
-			const before = height;
-			height = await heightOf(page);
-			return height === before;
-		})
-		.toBe(true);
-	return height;
-}
+const heightOf = (page: Page) => sheetHeight(panelOf(page));
+const restingHeight = (page: Page) => restingSheetHeight(panelOf(page));
 /** The gap between the last-move pill and the panel, negative when the panel covers it. */
 async function pillGap(page: Page) {
 	await restingHeight(page);
@@ -94,28 +84,8 @@ const coveredCards = (page: Page) =>
 				return box.right > next || box.bottom > bottom ? [item.textContent!.trim()] : [];
 			});
 		});
-// Events carry their own times, so a flick is one however slow the machine running this is.
-async function dragHandle(page: Page, by: number, { slow = false } = {}) {
-	const box = (await handleOf(page).boundingBox())!;
-	const [x, y] = [box.x + box.width / 2, box.y + 10];
-	const start = Date.now() / 1000;
-	const session = await page.context().newCDPSession(page);
-	const send = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', dy: number, ms: number) =>
-		session.send('Input.dispatchMouseEvent', {
-			type,
-			x,
-			y: y + dy,
-			timestamp: start + ms / 1000,
-			button: 'left',
-			buttons: type === 'mouseReleased' ? 0 : 1,
-			clickCount: 1
-		});
-	await send('mousePressed', 0, 0);
-	await send('mouseMoved', by / 2, 16);
-	await send('mouseMoved', by, 32);
-	// A finger that rests before lifting is no flick.
-	await send('mouseReleased', by, slow ? 200 : 40);
-	await session.detach();
+async function dragHandle(page: Page, by: number, options?: { slow?: boolean }) {
+	await dragFrom(page, handleOf(page), by, options);
 	return restingHeight(page);
 }
 
