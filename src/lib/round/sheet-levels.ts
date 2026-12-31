@@ -1,11 +1,11 @@
-// The heights of the phone hand sheet (#94), and how turns, taps and drags move between them.
+// The heights of the phone sheets (#94, #110), and how turns, taps and drags move between them.
 
-/** Lowest shows the status title only, and is only ever reached by dragging. */
+/** Lowest shows only the hand's status title, or the result's winner and buttons, and is only ever reached by dragging. */
 const levels = ['lowest', 'compact', 'expanded'] as const;
 export type Level = (typeof levels)[number];
 export const positionOf = (level: Level) => levels.indexOf(level);
 
-/** The height for a new turn, hand or screen width. `fits` means expanding covers no last move. */
+/** The hand sheet's height for a new turn, hand or screen width. `fits` means expanding covers no last move. */
 export function automaticLevel(level: Level, { isTurn, fits }: { isTurn: boolean; fits: boolean }) {
 	if (isTurn) return fits ? 'expanded' : 'compact';
 	return level === 'lowest' ? 'lowest' : 'compact';
