@@ -528,7 +528,7 @@
 			{#if result}
 				<div
 					class="pointer-events-none absolute inset-0 z-[5] bg-linear-to-b from-transparent via-black/30 via-45% to-black/50 dark:via-black/60 dark:to-black/80"
-					style:opacity={0.45 + 0.275 * resultPosition}
+					style:opacity={0.2 + 0.4 * resultPosition}
 					aria-hidden="true"
 					in:fade={{ duration: still() ? 0 : 600 }}
 				></div>

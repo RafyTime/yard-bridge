@@ -367,7 +367,7 @@
 								<div bind:offsetHeight={cardHeights[seat.id]}>
 									{#if hand}<div
 											class={cn(
-												'flex flex-col gap-1 pb-2.5 text-xs text-muted-foreground',
+												'flex flex-col gap-1 pt-1 pb-4 text-xs text-muted-foreground',
 												final ? 'pl-18' : 'pl-10.5'
 											)}
 										>
