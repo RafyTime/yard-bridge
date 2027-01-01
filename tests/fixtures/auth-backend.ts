@@ -2,18 +2,36 @@ import type { BrowserContext } from '@playwright/test';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { convexTest } from 'convex-test';
 import { makeFunctionReference } from 'convex/server';
-import { ConvexError, type Value } from 'convex/values';
+import { ConvexError, convexToJson, type Value } from 'convex/values';
 import { exportPKCS8, generateKeyPair, jwtVerify } from 'jose';
 import schema from '../../src/convex/schema';
 import { scriptedMath } from './controlled-random';
 
+// RSA key generation is slow, so each Playwright worker (one process) signs with a single keypair.
+let signingKeys: ReturnType<typeof generateSigningKeys> | undefined;
+async function generateSigningKeys() {
+	const { privateKey, publicKey } = await generateKeyPair('RS256', { extractable: true });
+	return { publicKey, privateKeyPem: await exportPKCS8(privateKey) };
+}
+
+// A ConvexError's data reaches the client, as a deployment sends it.
+function errorData(error: unknown) {
+	return error instanceof ConvexError ? { errorData: convexToJson(error.data) } : {};
+}
+
+function encodeTimestamp(ts: bigint) {
+	const bytes = Buffer.alloc(8);
+	bytes.writeBigUInt64LE(ts);
+	return bytes.toString('base64');
+}
+
 // Exercise the real browser adapter and public backend functions without a hosted deployment.
 // Only the Convex wire transport and Resend delivery are replaced.
 export async function authBackend(context: BrowserContext) {
-	const keys = await generateKeyPair('RS256', { extractable: true });
+	const keys = await (signingKeys ??= generateSigningKeys());
 	const issuer = 'https://auth-test.convex.site';
 	const environment = {
-		JWT_PRIVATE_KEY: await exportPKCS8(keys.privateKey),
+		JWT_PRIVATE_KEY: keys.privateKeyPem,
 		CONVEX_SITE_URL: issuer,
 		SITE_URL: 'http://localhost:4173',
 		AUTH_RESEND_KEY: 'test-key',
@@ -81,21 +99,18 @@ export async function authBackend(context: BrowserContext) {
 						const value = await session().query(makeFunctionReference<'query'>(path), args);
 						return { type: 'QueryUpdated', queryId, value, logLines: [], journal: null };
 					} catch (error) {
-						// A ConvexError's data reaches the client, as a deployment sends it.
 						return {
 							type: 'QueryFailed',
 							queryId,
 							errorMessage: String(error),
-							...(error instanceof ConvexError && { errorData: error.data }),
+							...errorData(error),
 							logLines: [],
 							journal: null
 						};
 					}
 				})
 			);
-			const bytes = Buffer.alloc(8);
-			bytes.writeBigUInt64LE(++clock);
-			const endVersion = { querySet, identity: identityVersion, ts: bytes.toString('base64') };
+			const endVersion = { querySet, identity: identityVersion, ts: encodeTimestamp(++clock) };
 			socket.send(
 				JSON.stringify({ type: 'Transition', startVersion: version, endVersion, modifications })
 			);
@@ -173,14 +188,15 @@ export async function authBackend(context: BrowserContext) {
 									message.args[0]
 								);
 							const result = startMath ? await startRandom.run(startMath, run) : await run();
-							await transition();
+							// The client resolves a mutation on the first transition after its response that
+							// reaches the response's timestamp, so the response names the upcoming one.
 							socket.send(
 								JSON.stringify({
 									type: 'MutationResponse',
 									requestId: message.requestId,
 									success: true,
 									result,
-									ts: version.ts,
+									ts: encodeTimestamp(clock + 1n),
 									logLines: []
 								})
 							);
@@ -193,6 +209,7 @@ export async function authBackend(context: BrowserContext) {
 									requestId: message.requestId,
 									success: false,
 									result: String(error),
+									...errorData(error),
 									logLines: []
 								})
 							);
@@ -217,13 +234,14 @@ export async function authBackend(context: BrowserContext) {
 									logLines: []
 								})
 							);
-						} catch {
+						} catch (error) {
 							socket.send(
 								JSON.stringify({
 									type: 'ActionResponse',
 									requestId: message.requestId,
 									success: false,
-									result: 'Could not complete sign-in',
+									result: String(error),
+									...errorData(error),
 									logLines: []
 								})
 							);
