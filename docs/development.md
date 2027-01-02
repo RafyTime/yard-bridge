@@ -9,9 +9,10 @@ See the [README](../README.md#developing) for local setup and isolated verificat
   The frontend check generates Paraglide modules before running Svelte diagnostics.
 - `vp test run` covers unit tests, isolated Convex functions, and browser component
   tests. Use `vp test run --project convex` for backend tests only.
-- `vp run test:e2e` builds the static site and runs Playwright. The auth and game
-  flows in [auth.e2e.ts](../tests/auth.e2e.ts) use an in-memory backend with the
-  real client adapter.
+- `vp run test:e2e` builds the static site and runs Playwright. Account flows
+  in [auth.e2e.ts](../tests/auth.e2e.ts) run in all four browser projects; lobby,
+  Table rules, and Round flows in [game.e2e.ts](../tests/game.e2e.ts) run only in
+  desktop Chromium. Both use an in-memory backend with the real client adapter.
 
 The [CI workflow](../.github/workflows/ci.yml) runs these checks on every push
 and pull request, fanning browser projects out in parallel with one retry in CI,
